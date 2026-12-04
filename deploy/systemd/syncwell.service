@@ -34,7 +34,7 @@ ExecStart=/usr/local/bin/syncwell \
   -sdk /usr/share/syncwell/sdk
 Restart=on-failure
 RestartSec=2s
-TimeoutStopSec=10s
+TimeoutStopSec=35s
 LimitNOFILE=65536
 NoNewPrivileges=true
 ProtectSystem=strict

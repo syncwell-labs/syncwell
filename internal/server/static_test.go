@@ -11,10 +11,11 @@ import (
 func TestSafeSDKFSAllowListAndTraversal(t *testing.T) {
 	root := t.TempDir()
 	for name, body := range map[string]string{
-		"syncwell.js":  "export {}",
-		"types.d.ts":   "export type X = string",
-		"package.json": "{}",
-		".hidden.js":   "secret",
+		"syncwell.js":     "export {}",
+		"syncwell.js.map": "{}",
+		"types.d.ts":      "export type X = string",
+		"package.json":    "{}",
+		".hidden.js":      "secret",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -39,6 +40,7 @@ func TestSafeSDKFSAllowListAndTraversal(t *testing.T) {
 		want int
 	}{
 		{"/syncwell.js", http.StatusOK},
+		{"/syncwell.js.map", http.StatusNotFound},
 		{"/types.d.ts", http.StatusOK},
 		{"/package.json", http.StatusNotFound},
 		{"/node_modules/hidden.js", http.StatusNotFound},

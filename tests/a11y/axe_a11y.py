@@ -37,7 +37,7 @@ CD_PORT = int(os.environ.get("AXE_CHROMEDRIVER_PORT", "18403"))
 DEMO_BASE = f"http://127.0.0.1:{DEMO_PORT}"
 CD = f"http://127.0.0.1:{CD_PORT}"
 
-DEMO_PAGES = ["/", "/kanban.html", "/sequence.html", "/admin"]
+DEMO_PAGES = ["/", "/playground.html", "/kanban.html", "/sequence.html", "/admin"]
 SITE_PAGES = [
     "/index.html",
     "/guide/getting-started.html",

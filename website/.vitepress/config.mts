@@ -1,7 +1,10 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "vitepress";
 
-const base = process.env.DOCS_BASE || "/";
-const origin = process.env.DOCS_ORIGIN || "https://syncwell-labs.github.io";
+const rawBase = process.env.DOCS_BASE || "/";
+const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+const origin = (process.env.DOCS_ORIGIN || "https://syncwell-labs.github.io").replace(/\/+$/, "");
 const repo = "https://github.com/syncwell-labs/syncwell";
 
 export default defineConfig({
@@ -17,33 +20,47 @@ export default defineConfig({
   lastUpdated: true,
   head: [
     ["link", { rel: "icon", href: `${base}logo.svg` }],
-    ["meta", { name: "theme-color", content: "#f2eee6" }],
-    ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:title", content: "Syncwell" }],
+    ["link", { rel: "preconnect", href: "https://fonts.googleapis.com" }],
+    ["link", { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" }],
     [
-      "meta",
+      "link",
       {
-        property: "og:description",
-        content: "Self-hostable real-time collaboration engine in a single Go binary.",
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&display=swap",
       },
     ],
+    ["meta", { name: "theme-color", content: "#f2eee6" }],
+    ["meta", { property: "og:type", content: "website" }],
   ],
+  transformHead({ pageData }) {
+    const cleanPath = pageData.relativePath
+      .replace(/(^|\/)index\.md$/, "$1")
+      .replace(/\.md$/, "");
+    const canonical = `${origin}${base}${cleanPath}`;
+    const title = pageData.title ? `${pageData.title} · Syncwell` : "Syncwell";
+    const description =
+      pageData.description ||
+      (typeof pageData.frontmatter?.description === "string" && pageData.frontmatter.description) ||
+      "Self-hostable real-time collaboration engine in a single Go binary.";
+    return [
+      ["link", { rel: "canonical", href: canonical }],
+      ["meta", { property: "og:title", content: title }],
+      ["meta", { property: "og:description", content: description }],
+      ["meta", { property: "og:url", content: canonical }],
+    ];
+  },
+  buildEnd(siteConfig) {
+    const robots = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
+    writeFileSync(join(siteConfig.outDir, "robots.txt"), robots, "utf8");
+  },
   themeConfig: {
     logo: "/logo.svg",
     siteTitle: "Syncwell",
     nav: [
-      { text: "Guide", link: "/guide/getting-started" },
-      { text: "Self-hosting", link: "/self-hosting/quickstart" },
-      { text: "Reference", link: "/reference/protocol" },
-      {
-        text: "Project",
-        items: [
-          { text: "Roadmap", link: "/project/roadmap" },
-          { text: "Governance", link: "/project/governance" },
-          { text: "Contributing", link: "/project/contributing" },
-          { text: "Launch runbook", link: "/project/launch" },
-        ],
-      },
+      { text: "Docs", link: "/guide/getting-started" },
+      { text: "Playground", link: "/#convergence" },
+      { text: "Architecture", link: "/#architecture" },
+      { text: "GitHub", link: repo },
     ],
     sidebar: {
       "/guide/": [
@@ -117,7 +134,6 @@ export default defineConfig({
       pattern: `${repo}/edit/main/website/:path`,
       text: "Edit this page",
     },
-    socialLinks: [{ icon: "github", link: repo }],
     footer: {
       message: "Released under the MIT License.",
       copyright: "Copyright © 2026 Syncwell contributors",

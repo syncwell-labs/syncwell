@@ -50,6 +50,11 @@ func NewRedisRoomLog(client redis.UniversalClient) (*RedisRoomLog, error) {
 	return &RedisRoomLog{client: client}, nil
 }
 
+// Ping verifies Redis connectivity for readiness checks.
+func (l *RedisRoomLog) Ping(ctx context.Context) error {
+	return l.client.Ping(ctx).Err()
+}
+
 func redisRoomPrefix(room string) string {
 	return "sw:{" + redisRoomHash(room) + "}:"
 }

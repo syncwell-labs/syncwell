@@ -9,6 +9,52 @@ import (
 	"strings"
 )
 
+// WithCacheControl wraps a static file handler to apply Cache-Control headers
+// on successful (200/304) GET/HEAD responses. HTML paths receive "no-cache" so
+// demo entrypoints revalidate; other assets receive assetPolicy.
+func WithCacheControl(next http.Handler, assetPolicy string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		p := r.URL.Path
+		policy := assetPolicy
+		if p == "/" || strings.HasSuffix(p, "/") || strings.HasSuffix(strings.ToLower(p), ".html") {
+			policy = "no-cache"
+		}
+		if policy == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		cw := &cacheControlWriter{ResponseWriter: w, policy: policy}
+		next.ServeHTTP(cw, r)
+	})
+}
+
+type cacheControlWriter struct {
+	http.ResponseWriter
+	policy      string
+	wroteHeader bool
+}
+
+func (c *cacheControlWriter) WriteHeader(code int) {
+	if !c.wroteHeader {
+		c.wroteHeader = true
+		if code == http.StatusOK || code == http.StatusNotModified {
+			c.ResponseWriter.Header().Set("Cache-Control", c.policy)
+		}
+	}
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *cacheControlWriter) Write(p []byte) (int, error) {
+	if !c.wroteHeader {
+		c.WriteHeader(http.StatusOK)
+	}
+	return c.ResponseWriter.Write(p)
+}
+
 // RejectSDKTraversal preserves the SDK mount boundary before ServeMux and
 // FileServer canonicalize dot segments into a different request path.
 func RejectSDKTraversal(next http.Handler) http.Handler {
@@ -32,7 +78,6 @@ var allowedSDKExtensions = map[string]bool{
 	".js":  true,
 	".mjs": true,
 	".cjs": true,
-	".map": true,
 	".css": true,
 }
 

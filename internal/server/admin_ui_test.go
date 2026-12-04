@@ -20,6 +20,29 @@ func TestAdminUIAndRoomEndpoints(t *testing.T) {
 	if ui.Code != http.StatusOK || !strings.Contains(ui.Body.String(), "Syncwell admin") {
 		t.Fatalf("admin UI not served: %d", ui.Code)
 	}
+	for _, needle := range []string{`id="filter"`, `id="auto-refresh"`, `id="state-dialog"`, `id="evict-dialog"`, `/admin/app.css`, `/admin/app.js`} {
+		if !strings.Contains(ui.Body.String(), needle) {
+			t.Fatalf("admin UI missing expected control %s", needle)
+		}
+	}
+	css := httptest.NewRecorder()
+	h.ServeAdminCSS(css, httptest.NewRequest(http.MethodGet, "/admin/app.css", nil))
+	if css.Code != http.StatusOK || !strings.Contains(css.Header().Get("Content-Type"), "text/css") || !strings.Contains(css.Body.String(), "dialog.modal") {
+		t.Fatalf("admin CSS not served properly: %d %q", css.Code, css.Header().Get("Content-Type"))
+	}
+	js := httptest.NewRecorder()
+	h.ServeAdminJS(js, httptest.NewRequest(http.MethodGet, "/admin/app.js", nil))
+	if js.Code != http.StatusOK || !strings.Contains(js.Header().Get("Content-Type"), "javascript") || !strings.Contains(js.Body.String(), "/admin/api/rooms") {
+		t.Fatalf("admin JS not served properly: %d %q", js.Code, js.Header().Get("Content-Type"))
+	}
+
+	stateReq := httptest.NewRequest(http.MethodGet, "/admin/api/rooms/roomA/state", nil)
+	stateReq.Header.Set("Authorization", "Bearer secret-admin")
+	sr := httptest.NewRecorder()
+	h.ServeAdminRoomAction(sr, stateReq)
+	if sr.Code != http.StatusOK {
+		t.Fatalf("state endpoint failed: %d %s", sr.Code, sr.Body.String())
+	}
 
 	unauth := httptest.NewRecorder()
 	h.ServeAdminRooms(unauth, httptest.NewRequest(http.MethodGet, "/admin/api/rooms", nil))

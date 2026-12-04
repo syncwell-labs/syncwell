@@ -1,69 +1,422 @@
-/* Syncwell docs — "editorial ink & paper" theme.
-   Serif display headings, ink text on paper, one vermilion accent.
-   No gradient text, no gradient cards. */
+/* Syncwell docs & landing — "editorial ink & paper" ("Broadsheet Engineering").
+   Warm paper surfaces, ink text, Newsreader serif display, IBM Plex Sans UI,
+   JetBrains Mono telemetry, 1px hairlines, one vermilion accent.
+   Zero gradients, zero radial glows, zero pill badges, zero soft shadows. */
 
 :root {
-  /* ink & paper */
-  --vp-c-bg: #f2eee6;
+  /* Palette (60-30-10) — Light */
+  --sw-bg: #f2eee6;
+  --sw-surface: #fbf8f1;
+  --sw-surface-muted: #e9e2d4;
+  --sw-border: rgba(29, 26, 21, 0.16);
+  --sw-border-strong: rgba(29, 26, 21, 0.28);
+  --sw-ink: #1d1a15;
+  --sw-ink-2: #5c5346;
+  --sw-ink-3: #6a6154;
+  --sw-accent: #a03a22;
+  --sw-accent-hover: #8a3120;
+  --sw-accent-soft: rgba(160, 58, 34, 0.10);
+  --sw-accent-contrast: #fbf8f1;
+  --sw-btn-bg: #1d1a15;
+  --sw-btn-text: #fbf8f1;
+  --sw-btn-hover-bg: #a03a22;
+  --sw-btn-hover-text: #fbf8f1;
+  --sw-ok: #2f6a3d;
+  --sw-ok-soft: rgba(47, 106, 61, 0.12);
+  --sw-warn: #8a5a10;
+  --sw-warn-soft: rgba(138, 90, 16, 0.14);
+  --sw-err: #9b2c2c;
+  --sw-err-soft: rgba(155, 44, 44, 0.12);
+
+  /* Typography */
+  --sw-font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Palatino,
+    Charter, Georgia, "Times New Roman", serif;
+  --sw-font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, "Segoe UI",
+    Helvetica, Arial, sans-serif;
+  --sw-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+
+  /* Motion */
+  --sw-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* VitePress theme token mapping */
+  --vp-font-family-base: var(--sw-font-sans);
+  --vp-font-family-mono: var(--sw-font-mono);
+  --vp-font-family-serif: var(--sw-font-serif);
+
+  --vp-c-bg: var(--sw-bg);
   --vp-c-bg-alt: #ebe5d9;
   --vp-c-bg-soft: #ece5d7;
-  --vp-c-bg-mute: #e9e2d4;
-  --vp-c-bg-elv: #fbf8f1;
-  --vp-c-brand: #a03a22;
-  --vp-c-brand-1: #a03a22;
-  --vp-c-brand-2: #8a3120;
+  --vp-c-bg-mute: var(--sw-surface-muted);
+  --vp-c-bg-elv: var(--sw-surface);
+  --vp-c-brand: var(--sw-accent);
+  --vp-c-brand-1: var(--sw-accent);
+  --vp-c-brand-2: var(--sw-accent-hover);
   --vp-c-brand-3: #6f2718;
-  --vp-c-brand-soft: rgba(160, 58, 34, 0.12);
-  --vp-c-text-1: #1d1a15;
-  --vp-c-text-2: #5c5346;
-  --vp-c-text-3: #8a7f6e;
+  --vp-c-brand-soft: var(--sw-accent-soft);
+  --vp-c-text-1: var(--sw-ink);
+  --vp-c-text-2: var(--sw-ink-2);
+  --vp-c-text-3: var(--sw-ink-3);
   --vp-c-divider: rgba(29, 26, 21, 0.14);
   --vp-c-gutter: rgba(29, 26, 21, 0.06);
 
-  --vp-button-brand-bg: #1d1a15;
-  --vp-button-brand-text: #f2eee6;
-  --vp-button-brand-hover-bg: #3a342b;
-  --vp-button-brand-border: #1d1a15;
+  --vp-button-brand-bg: var(--sw-btn-bg);
+  --vp-button-brand-text: var(--sw-btn-text);
+  --vp-button-brand-hover-bg: var(--sw-btn-hover-bg);
+  --vp-button-brand-hover-text: var(--sw-btn-hover-text);
+  --vp-button-brand-border: var(--sw-btn-bg);
 
-  --vp-font-family-serif: "Iowan Old Style", "Palatino Linotype", Palatino,
-    Charter, Georgia, "Times New Roman", serif;
+  --vp-nav-height: 64px;
+  --vp-nav-bg-color: var(--sw-bg);
 
-  --vp-nav-bg-color: rgba(242, 238, 230, 0.92);
+  accent-color: var(--sw-accent);
 }
 
 html.dark {
-  --vp-c-bg: #17140f;
+  --sw-bg: #17140f;
+  --sw-surface: #201c15;
+  --sw-surface-muted: #2a241b;
+  --sw-border: rgba(236, 229, 213, 0.15);
+  --sw-border-strong: rgba(236, 229, 213, 0.28);
+  --sw-ink: #ece5d5;
+  --sw-ink-2: #b3a894;
+  --sw-ink-3: #a09684;
+  --sw-accent: #d9825e;
+  --sw-accent-hover: #c26f4d;
+  --sw-accent-soft: rgba(217, 130, 94, 0.14);
+  --sw-accent-contrast: #17140f;
+  --sw-btn-bg: #ece5d5;
+  --sw-btn-text: #17140f;
+  --sw-btn-hover-bg: #d9825e;
+  --sw-btn-hover-text: #17140f;
+  --sw-ok: #7fb88a;
+  --sw-ok-soft: rgba(127, 184, 138, 0.14);
+  --sw-warn: #d3a556;
+  --sw-warn-soft: rgba(211, 165, 86, 0.16);
+  --sw-err: #d97b7b;
+  --sw-err-soft: rgba(217, 123, 123, 0.15);
+
+  --vp-c-bg: var(--sw-bg);
   --vp-c-bg-alt: #1d1913;
-  --vp-c-bg-soft: #201c15;
-  --vp-c-bg-mute: #2a241b;
-  --vp-c-bg-elv: #201c15;
-  --vp-c-brand: #d9825e;
-  --vp-c-brand-1: #d9825e;
-  --vp-c-brand-2: #c26f4d;
+  --vp-c-bg-soft: var(--sw-surface);
+  --vp-c-bg-mute: var(--sw-surface-muted);
+  --vp-c-bg-elv: var(--sw-surface);
+  --vp-c-brand: var(--sw-accent);
+  --vp-c-brand-1: var(--sw-accent);
+  --vp-c-brand-2: var(--sw-accent-hover);
   --vp-c-brand-3: #a85a3c;
-  --vp-c-brand-soft: rgba(217, 130, 94, 0.16);
-  --vp-c-text-1: #ece5d5;
-  --vp-c-text-2: #b3a894;
-  --vp-c-text-3: #8a8070;
+  --vp-c-brand-soft: var(--sw-accent-soft);
+  --vp-c-text-1: var(--sw-ink);
+  --vp-c-text-2: var(--sw-ink-2);
+  --vp-c-text-3: var(--sw-ink-3);
   --vp-c-divider: rgba(236, 229, 213, 0.14);
   --vp-c-gutter: rgba(236, 229, 213, 0.06);
+  --vp-code-color: #e8a286;
 
-  --vp-button-brand-bg: #ece5d5;
-  --vp-button-brand-text: #17140f;
-  --vp-button-brand-hover-bg: #d9d1bf;
-  --vp-button-brand-border: #ece5d5;
+  --vp-button-brand-bg: var(--sw-btn-bg);
+  --vp-button-brand-text: var(--sw-btn-text);
+  --vp-button-brand-hover-bg: var(--sw-btn-hover-bg);
+  --vp-button-brand-hover-text: var(--sw-btn-hover-text);
+  --vp-button-brand-border: var(--sw-btn-bg);
 
-  --vp-nav-bg-color: rgba(23, 20, 15, 0.92);
+  --vp-nav-bg-color: var(--sw-bg);
+
+  accent-color: var(--sw-accent);
 }
 
-/* Serif display: hero + doc headings */
+/* Global craft & accessibility */
+html {
+  scroll-padding-top: 66px;
+}
+
+body {
+  font-family: var(--sw-font-sans);
+  line-height: 1.55;
+  background-color: var(--sw-bg);
+  color: var(--sw-ink);
+}
+
+::selection {
+  background: var(--sw-accent-soft);
+}
+
+::placeholder {
+  color: var(--sw-ink-2);
+  opacity: 0.78;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sw-accent);
+  outline-offset: 2px;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+summary {
+  touch-action: manipulation;
+}
+
+/* ---------------------------------------------------------------------------
+   Section 1: Sticky Hairline Masthead (zero backdrop-blur, 1px hairline)
+   ------------------------------------------------------------------------- */
+.VPNav {
+  background-color: var(--sw-bg) !important;
+  border-bottom: 1px solid var(--sw-border);
+}
+
+.VPNavBar,
+.VPNavBar.top,
+.VPNavBar.has-sidebar {
+  background-color: var(--sw-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom: none !important;
+}
+
+.VPNavBar .wrapper,
+.VPNavBar .content-body {
+  background-color: var(--sw-bg) !important;
+}
+
+.VPNavBar .divider,
+.VPNavBar .divider-line {
+  display: none !important;
+}
+
+.VPNavBarTitle .title {
+  font-family: var(--sw-font-serif);
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: -0.015em;
+  color: var(--sw-ink);
+  border-bottom: none !important;
+}
+
+.sw-nav-meta {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--sw-border);
+  font-family: var(--sw-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--sw-ink-2);
+  white-space: nowrap;
+}
+
+@media (max-width: 959px) {
+  .sw-nav-meta {
+    display: none;
+  }
+}
+
+.sw-nav-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  margin-left: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--sw-btn-bg);
+  background-color: var(--sw-btn-bg);
+  color: var(--sw-btn-text) !important;
+  font-family: var(--sw-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none !important;
+  white-space: nowrap;
+  transition: transform 0.12s var(--sw-ease);
+}
+
+.sw-nav-cta:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sw-nav-cta {
+    transition: background-color 0.16s var(--sw-ease),
+      border-color 0.16s var(--sw-ease),
+      color 0.16s var(--sw-ease),
+      transform 0.12s var(--sw-ease);
+  }
+  .sw-nav-cta:hover {
+    background-color: var(--sw-btn-hover-bg);
+    border-color: var(--sw-btn-hover-bg);
+    color: var(--sw-btn-hover-text) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .VPNavBarContent .sw-nav-cta {
+    display: none;
+  }
+}
+
+.sw-nav-screen-cta-wrap {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sw-border);
+}
+
+.sw-nav-screen-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 4px;
+  border: 1px solid var(--sw-btn-bg);
+  background-color: var(--sw-btn-bg);
+  color: var(--sw-btn-text) !important;
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none !important;
+}
+
+.VPNavBarMenuLink {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sw-ink-2);
+}
+
+.VPNavBarMenuLink.active {
+  color: var(--sw-accent);
+}
+
+/* ---------------------------------------------------------------------------
+   Shared Broadsheet Buttons, Status Indicators, & Surface Tokens
+   ------------------------------------------------------------------------- */
+.sw-kicker {
+  margin: 0 0 10px;
+  font-family: var(--sw-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sw-ink-3);
+}
+
+.sw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 8px 15px;
+  border-radius: 4px;
+  border: 1px solid var(--sw-border-strong);
+  background-color: transparent;
+  color: var(--sw-ink);
+  font-family: var(--sw-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.12s var(--sw-ease);
+}
+
+@media (max-width: 767px) {
+  .sw-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+}
+
+.sw-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sw-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sw-btn-primary {
+  background-color: var(--sw-btn-bg);
+  border-color: var(--sw-btn-bg);
+  color: var(--sw-btn-text);
+  font-weight: 600;
+}
+
+.sw-btn-secondary {
+  background-color: var(--sw-surface);
+  border-color: var(--sw-border-strong);
+  color: var(--sw-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sw-btn {
+    transition: background-color 0.16s var(--sw-ease),
+      border-color 0.16s var(--sw-ease),
+      color 0.16s var(--sw-ease),
+      transform 0.12s var(--sw-ease);
+  }
+  .sw-btn-primary:hover:not(:disabled) {
+    background-color: var(--sw-btn-hover-bg);
+    border-color: var(--sw-btn-hover-bg);
+    color: var(--sw-btn-hover-text);
+  }
+  .sw-btn-secondary:hover:not(:disabled) {
+    border-color: var(--sw-accent);
+    color: var(--sw-accent);
+  }
+}
+
+.sw-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--sw-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--sw-ink-2);
+}
+
+.sw-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  flex-shrink: 0;
+  background-color: var(--sw-ink-3);
+}
+
+.sw-dot-ok {
+  background-color: var(--sw-ok);
+}
+
+.sw-dot-warn {
+  background-color: var(--sw-warn);
+}
+
+.sw-dot-err {
+  background-color: var(--sw-err);
+}
+
+.sw-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   VitePress Doc Pages — Editorial Ink & Paper + WCAG AA Code Tokens
+   ------------------------------------------------------------------------- */
 .VPHero .name,
 .VPHero .text,
 .vp-doc h1,
 .vp-doc h2,
 .vp-doc h3,
 .VPFeature .title {
-  font-family: var(--vp-font-family-serif);
+  font-family: var(--sw-font-serif);
 }
 
 .VPHero .name {
@@ -72,12 +425,6 @@ html.dark {
   letter-spacing: -0.015em;
 }
 
-/* global polish */
-::selection { background: var(--vp-c-brand-soft); }
-::placeholder { color: var(--vp-c-text-3); opacity: 1; }
-:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
-:root, html.dark { accent-color: var(--vp-c-brand-1); }
-
 .VPHero .text {
   font-weight: 600;
   letter-spacing: -0.012em;
@@ -85,114 +432,116 @@ html.dark {
 }
 
 .VPHero .tagline {
-  font-family: var(--vp-font-family-serif);
+  font-family: var(--sw-font-serif);
   font-style: italic;
   line-height: 1.5;
 }
 
-.VPHero .image { width: 104px; }
-.VPHero .image img { width: 104px; height: 104px; }
+.vp-doc h1 {
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
 
-.vp-doc h1 { font-weight: 600; letter-spacing: -0.012em; }
-.vp-doc h2 { font-weight: 600; letter-spacing: -0.008em; border-top: none; }
+.vp-doc h2 {
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  border-top: none;
+  position: relative;
+}
 
-/* flat hairline feature cards */
+.VPHero .text,
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  text-wrap: balance;
+}
+
+.vp-doc p,
+.VPHero .tagline {
+  text-wrap: pretty;
+}
+
 .VPFeature {
   border: 1px solid var(--vp-c-divider);
   border-radius: 6px;
   background: transparent;
 }
-.VPFeature .title { font-weight: 700; font-size: 17px; }
 
-/* code blocks: paper panels */
+.VPFeature .title {
+  font-weight: 600;
+  font-size: 17px;
+}
+
 .vp-doc div[class*="language-"] {
   border: 1px solid var(--vp-c-divider);
   border-radius: 6px;
   background: var(--vp-c-bg-soft) !important;
 }
 
-/* small-caps section labels on home */
-.vp-doc h2 { position: relative; }
+.VPButton,
+.VPNavBarMenuLink,
+.VPSidebarItem .link,
+.DocSearch-Button {
+  touch-action: manipulation;
+}
 
 .vp-doc table {
   display: table;
   width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
-/* WCAG AA for code blocks: GitHub's shiki token colors were tuned for pure
-   white/black, so remap the ones that miss 4.5:1 on our paper backgrounds.
-   (Author !important beats the inline custom properties shiki emits.) */
+/* WCAG AA for code blocks */
 .vp-doc div[class*="language-"] > .lang {
   color: #5c5346;
 }
 html.dark .vp-doc div[class*="language-"] > .lang {
   color: #b3a894;
 }
-/* keyword red — darken the light-scheme token */
 .vp-doc code span[style*="--shiki-light:#D73A49"] {
   --shiki-light: #b82a1e !important;
 }
-/* comment grey — darker on paper, lighter on the dark panels */
 .vp-doc code span[style*="--shiki-light:#6A737D"][style*="--shiki-dark:#6A737D"] {
   --shiki-light: #565f6b !important;
   --shiki-dark: #98a2b0 !important;
 }
-/* attribute / orange — darken the light-scheme token */
 .vp-doc code span[style*="--shiki-light:#E36209"] {
   --shiki-light: #a84a00 !important;
 }
 
-/* The shortcut hint lives in the placeholder/aria-label instead (see
-   config.mts translations): the CSS keycaps render "Ctrl" via ::after, which
-   is visible but never part of the accessible name (axe
-   label-content-name-mismatch). */
+/* Search button accessible name == visible text (WCAG 2.5.3) */
 .DocSearch .DocSearch-Button-Keys {
   display: none !important;
 }
 
+.VPFooter {
+  border-top: 1px solid var(--sw-border) !important;
+  background-color: var(--sw-bg) !important;
+}
+
 /* ---------------------------------------------------------------------------
-   Motion — small, editorial, never bouncy.
-   Entrance: 8px rise + fade. Hover: 150–200ms colour/shift only.
-   Everything is disabled under prefers-reduced-motion.
+   Motion — Letterpress & Relay (transform + opacity only, 120–200ms)
    ------------------------------------------------------------------------- */
 @keyframes sw-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-
-  /* hero: staggered, quiet entrance */
-  .VPHero .name,
-  .VPHero .text,
-  .VPHero .tagline,
-  .VPHero .actions,
-  .VPHero .image {
-    animation: sw-rise 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  html {
+    scroll-behavior: smooth;
   }
-  .VPHero .text    { animation-delay: 0.05s; }
-  .VPHero .tagline { animation-delay: 0.1s; }
-  .VPHero .actions { animation-delay: 0.15s; }
-  .VPHero .image   { animation-delay: 0.02s; }
-  .VPHero .image img { animation: sw-fade-in 0.7s ease-out both; }
 
-  /* feature cards: rise in, lightly staggered */
-  .VPFeatures .item {
-    animation: sw-rise 0.45s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-  .VPFeatures .item:nth-child(2) { animation-delay: 0.04s; }
-  .VPFeatures .item:nth-child(3) { animation-delay: 0.08s; }
-  .VPFeatures .item:nth-child(4) { animation-delay: 0.12s; }
-  .VPFeatures .item:nth-child(5) { animation-delay: 0.16s; }
-  .VPFeatures .item:nth-child(6) { animation-delay: 0.2s; }
-
-  /* doc pages: content eases in once per navigation */
   .VPDoc .content {
-    animation: sw-rise 0.35s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: sw-rise 0.2s var(--sw-ease) both;
   }
 
-  /* hovers */
   .VPNavBarMenuLink,
   .VPNavBarMenuGroup .text,
   .VPNavBarTitle .title,
@@ -200,61 +549,67 @@ html.dark .vp-doc div[class*="language-"] > .lang {
   .VPDocAsideOutline .outline-link,
   .vp-doc a,
   .VPFooter a {
-    transition: color 0.16s ease;
-  }
-  .VPNavBarMenuLink:hover,
-  .VPNavBarMenuGroup:hover .text,
-  .VPSidebarItem.is-link .link:hover .text,
-  .VPDocAsideOutline .outline-link:hover,
-  .vp-doc a:hover,
-  .VPFooter a:hover {
-    color: var(--vp-c-brand-1);
-  }
-
-  .VPFeature {
-    transition: border-color 0.2s ease, background-color 0.2s ease,
-      transform 0.2s ease;
-  }
-  .VPFeature:hover {
-    border-color: var(--vp-c-brand-1);
-    background: var(--vp-c-bg-elv);
-    transform: translateY(-2px);
+    transition: color 0.16s var(--sw-ease);
   }
 
   .VPButton {
-    transition: background-color 0.16s ease, color 0.16s ease,
-      border-color 0.16s ease, transform 0.16s ease;
+    transition: background-color 0.16s var(--sw-ease),
+      color 0.16s var(--sw-ease),
+      border-color 0.16s var(--sw-ease),
+      transform 0.12s var(--sw-ease);
   }
-  .VPButton:hover { transform: translateY(-1px); }
-  .VPButton:active { transform: translateY(0); }
+  .VPButton:active {
+    transform: scale(0.97);
+  }
 
-  .vp-doc a { text-underline-offset: 2px; }
-  .vp-doc a:hover { text-underline-offset: 3px; }
+  .vp-doc a {
+    text-underline-offset: 2px;
+  }
 
   .DocSearch-Button {
-    transition: border-color 0.16s ease, background-color 0.16s ease;
-  }
-  .DocSearch-Button:hover {
-    border-color: var(--vp-c-brand-1);
-    background: var(--vp-c-bg-elv);
+    transition: border-color 0.16s var(--sw-ease),
+      background-color 0.16s var(--sw-ease);
   }
 
-  /* code copy button + table rows */
+  @media (hover: hover) and (pointer: fine) {
+    .VPNavBarMenuLink:hover,
+    .VPNavBarMenuGroup:hover .text,
+    .VPSidebarItem.is-link .link:hover .text,
+    .VPDocAsideOutline .outline-link:hover,
+    .vp-doc a:hover,
+    .VPFooter a:hover {
+      color: var(--vp-c-brand-1);
+    }
+
+    .VPButton:hover {
+      transform: translateY(-1px);
+    }
+    .VPButton:active {
+      transform: scale(0.97);
+    }
+
+    .vp-doc a:hover {
+      text-underline-offset: 3px;
+    }
+
+    .DocSearch-Button:hover {
+      border-color: var(--vp-c-brand-1);
+      background: var(--vp-c-bg-elv);
+    }
+  }
+
   .vp-doc div[class*="language-"] > button.copy {
-    transition: opacity 0.15s ease, color 0.15s ease;
+    transition: opacity 0.15s var(--sw-ease), color 0.15s var(--sw-ease);
   }
-  .vp-doc tr { transition: background-color 0.15s ease; }
-}
-
-@keyframes sw-fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation: none !important;
-    transition: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }

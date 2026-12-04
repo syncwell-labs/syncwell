@@ -7,6 +7,7 @@ import {
   useSyncwell,
   useAwareness,
   useStorage,
+  usePresence,
   useOthers,
   useSelf,
   useMutation,
@@ -226,4 +227,45 @@ test("useStorage returns [value, setValue] and mutates state on client", () => {
   assert.equal(typeof capturedSetter, "function");
   capturedSetter(42);
   assert.equal(client.get("count"), 42);
+});
+
+test("usePresence does not mutate presence during render and renders initial state", () => {
+  const client = fakeClient();
+
+  function PresenceConsumer() {
+    const [presence] = usePresence({ name: "Ada" });
+    return React.createElement("span", null, presence.name || "");
+  }
+
+  const html = renderToString(
+    React.createElement(
+      SyncwellProvider,
+      { client },
+      React.createElement(PresenceConsumer)
+    )
+  );
+
+  assert.ok(html.includes("Ada"));
+  // Only the Awareness constructor initial publish ran; usePresence did not emit during render.
+  assert.equal(client.sent.length, 1);
+  assert.equal(client.sent[0].name, undefined);
+});
+
+test("useStorage supports inline array/object fallback safely in SSR", () => {
+  const client = fakeClient();
+
+  function ListConsumer() {
+    const [items] = useStorage("items", []);
+    return React.createElement("span", null, `len:${items.length}`);
+  }
+
+  const html = renderToString(
+    React.createElement(
+      SyncwellProvider,
+      { client },
+      React.createElement(ListConsumer)
+    )
+  );
+
+  assert.ok(html.includes("len:0"));
 });

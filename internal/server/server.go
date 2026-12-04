@@ -330,7 +330,7 @@ func (h *Hub) ServeClusterEvent(w http.ResponseWriter, req *http.Request) {
 	}
 	if err := h.ingestClusterEvent(ev); err != nil {
 		LogRequestEvent(req, "cluster_ingest_error", map[string]any{"room": ev.Room, "kind": ev.Kind, "from": ev.From, "error": err.Error()})
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, "cluster ingest unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -506,10 +506,23 @@ func (h *Hub) ingestClusterEvent(ev ClusterEvent) error {
 }
 
 // ServeReady reports whether the hub is still accepting realtime traffic.
-func (h *Hub) ServeReady(w http.ResponseWriter, _ *http.Request) {
+func (h *Hub) ServeReady(w http.ResponseWriter, req *http.Request) {
 	if !h.Ready() {
 		http.Error(w, "shutting down", http.StatusServiceUnavailable)
 		return
+	}
+	if pinger, ok := h.cfg.RedisRoomLog.(interface{ Ping(context.Context) error }); ok {
+		baseCtx := context.Background()
+		if req != nil {
+			baseCtx = req.Context()
+		}
+		ctx, cancel := context.WithTimeout(baseCtx, time.Second)
+		err := pinger.Ping(ctx)
+		cancel()
+		if err != nil {
+			http.Error(w, "redis unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	_, _ = w.Write([]byte("ok"))
 }

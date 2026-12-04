@@ -94,11 +94,11 @@
     const btn = document.getElementById("share-btn");
     if (!btn) return;
 
-    const sheet = document.createElement("div");
+    const sheet = document.createElement("dialog");
     sheet.className = "share-sheet";
-    sheet.hidden = true;
+    sheet.setAttribute("aria-labelledby", "share-title");
     sheet.innerHTML =
-      '<div class="share-panel" role="dialog" aria-modal="true" aria-labelledby="share-title">' +
+      '<div class="share-panel">' +
       '<h2 id="share-title">Invite someone</h2>' +
       "<p>Open this link on another device to edit together in real time.</p>" +
       '<code class="share-url" id="share-url"></code>' +
@@ -123,7 +123,6 @@
     const roomEl = sheet.querySelector("#share-room");
 
     const currentURL = () => inviteURL(roomId);
-    let lastFocus = null;
 
     function open() {
       urlEl.textContent = currentURL();
@@ -132,42 +131,12 @@
         lanBox.hidden = false;
         loadLAN();
       }
-      lastFocus = document.activeElement;
-      sheet.hidden = false;
-      const bg = document.querySelector("main");
-      if (bg) bg.setAttribute("aria-hidden", "true");
+      if (!sheet.open) sheet.showModal();
       copyBtn.focus();
-      document.addEventListener("keydown", onKey);
     }
 
     function close() {
-      sheet.hidden = true;
-      const bg = document.querySelector("main");
-      if (bg) bg.removeAttribute("aria-hidden");
-      document.removeEventListener("keydown", onKey);
-      if (lastFocus && typeof lastFocus.focus === "function") lastFocus.focus();
-    }
-
-    function onKey(e) {
-      if (e.key === "Escape") {
-        close();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      // Keep Tab inside the dialog while it is open.
-      const items = Array.from(sheet.querySelectorAll("button")).filter(
-        (b) => b.offsetParent !== null,
-      );
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (sheet.open) sheet.close();
     }
 
     async function copyText(text, labelEl, original) {

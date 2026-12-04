@@ -12,11 +12,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"syncwell/internal/server"
+	"syncwell/internal/store"
 )
 
 func TestPublicBind(t *testing.T) {
@@ -213,5 +216,126 @@ func TestAuditUnsafeStartupFlags(t *testing.T) {
 		if !found {
 			t.Errorf("startup audit event %q missing", action)
 		}
+	}
+}
+
+type blockingCloseStore struct {
+	store.Store
+	closingStarted chan struct{}
+	releaseClose   chan struct{}
+	closed         atomic.Bool
+}
+
+func (b *blockingCloseStore) Close() error {
+	close(b.closingStarted)
+	<-b.releaseClose
+	b.closed.Store(true)
+	return b.Store.Close()
+}
+
+func TestServeWithShutdownWaitsForDrainAndMarksUnready(t *testing.T) {
+	innerStore, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &blockingCloseStore{
+		Store:          innerStore,
+		closingStarted: make(chan struct{}),
+		releaseClose:   make(chan struct{}),
+	}
+	hub := server.NewHub(server.Config{Store: st, IdleRoomTTL: -1})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/readyz", hub.ServeReady)
+	inFlightEntered := make(chan struct{})
+	inFlightRelease := make(chan struct{})
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, _ *http.Request) {
+		close(inFlightEntered)
+		<-inFlightRelease
+		_, _ = w.Write([]byte("done"))
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Addr: ln.Addr().String(), Handler: mux}
+	sig := make(chan os.Signal, 1)
+	var traceCalled atomic.Bool
+	done := make(chan error, 1)
+	go func() {
+		done <- serveWithShutdown(srv, hub, st, func(context.Context) error {
+			traceCalled.Store(true)
+			return nil
+		}, 5*time.Second, sig, func() error {
+			return srv.Serve(ln)
+		})
+	}()
+
+	// Hold an HTTP request open during srv.Shutdown so we can observe /readyz = 503.
+	slowErr := make(chan error, 1)
+	go func() {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/slow")
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		slowErr <- err
+	}()
+	<-inFlightEntered
+
+	sig <- syscall.SIGTERM
+
+	deadline := time.Now().Add(2 * time.Second)
+	for hub.Ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("hub did not mark unready immediately on signal")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	rec := httptest.NewRecorder()
+	hub.ServeReady(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/readyz status = %d, want 503 during shutdown", rec.Code)
+	}
+
+	close(inFlightRelease)
+	if err := <-slowErr; err != nil {
+		t.Fatalf("in-flight HTTP request failed: %v", err)
+	}
+
+	// Store close is blocked; serveWithShutdown must NOT return yet.
+	<-st.closingStarted
+	select {
+	case err := <-done:
+		t.Fatalf("serveWithShutdown returned early (%v) before store closed", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(st.releaseClose)
+	if err := <-done; err != nil {
+		t.Fatalf("serveWithShutdown error = %v", err)
+	}
+	if !st.closed.Load() || !traceCalled.Load() {
+		t.Fatalf("expected store closed (%v) and trace shutdown (%v)", st.closed.Load(), traceCalled.Load())
+	}
+}
+
+func TestConfigureRedisOptionsDefaultsAndOverrides(t *testing.T) {
+	opts, err := configureRedisOptions("rediss://user:pass@redis.example:6379/0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.DialTimeout != 3*time.Second || opts.ReadTimeout != 2*time.Second || opts.WriteTimeout != 2*time.Second {
+		t.Fatalf("unexpected timeouts: dial=%v read=%v write=%v", opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout)
+	}
+	if opts.PoolSize != 32 || opts.MinIdleConns != 4 || opts.PoolTimeout != 3*time.Second {
+		t.Fatalf("unexpected pool config: size=%d minIdle=%d timeout=%v", opts.PoolSize, opts.MinIdleConns, opts.PoolTimeout)
+	}
+
+	custom, err := configureRedisOptions("rediss://redis.example:6379/0?pool_size=64&dial_timeout=5s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.PoolSize != 64 || custom.DialTimeout != 5*time.Second {
+		t.Fatalf("explicit URL params should override defaults: size=%d dial=%v", custom.PoolSize, custom.DialTimeout)
 	}
 }

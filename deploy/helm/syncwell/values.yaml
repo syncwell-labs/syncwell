@@ -1,10 +1,10 @@
 # Default values for syncwell.
 # This is a YAML-formatted file.
 
-replicaCount: 2
+replicaCount: 1
 
 image:
-  repository: syncwell/syncwell
+  repository: ghcr.io/syncwell-labs/syncwell
   pullPolicy: IfNotPresent
   tag: "0.5.0"
 
@@ -38,10 +38,14 @@ securityContext:
 # Syncwell server configuration
 config:
   addr: ":8080"
+  insecure: false
   secret: ""
   adminToken: ""
+  origins: ""
+  requireOrigins: true
   maxRooms: 100000
   idleRoomTTL: "10m"
+  shutdownTimeout: "30s"
   limits:
     maxMessageBytes: 1048576
     maxMessagesPerSecond: 120
@@ -55,17 +59,14 @@ persistence:
   size: 10Gi
   mountPath: /var/lib/syncwell
 
-# Redis cluster relay (multi-pod horizontal scaling)
+# Redis cluster ownership (multi-pod horizontal scaling)
 redis:
   enabled: false
-  addr: "redis-master:6379"
-  password: ""
-  cluster: false
+  url: ""
+  nodeAdvertise: ""
 
-# Graceful connection draining (Pod preStop lifecycle hook)
-draining:
-  enabled: true
-  preStopSleepSeconds: 15
+# Graceful pod termination grace period (exceeds config.shutdownTimeout)
+terminationGracePeriodSeconds: 35
 
 service:
   type: ClusterIP

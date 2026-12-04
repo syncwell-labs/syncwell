@@ -1,3 +1,12 @@
+{{- if and (gt (int .Values.replicaCount) 1) (not .Values.redis.enabled) }}
+{{- fail "replicaCount > 1 requires redis.enabled=true to avoid split-brain rooms" }}
+{{- end }}
+{{- if and (gt (int .Values.replicaCount) 1) .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
+{{- fail "replicaCount > 1 cannot be used with persistence.accessMode=ReadWriteOnce; disable persistence (use Redis mode) or set replicaCount=1" }}
+{{- end }}
+{{- if and .Values.redis.enabled (not .Values.redis.nodeAdvertise) }}
+{{- fail "redis.nodeAdvertise (id=wss://host/ws) is required when redis.enabled=true" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,6 +34,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "syncwell.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds | default 35 }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -37,39 +47,45 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "syncwell.fullname" . }}-config
           env:
-            - name: SYNCWELL_ADDR
-              value: {{ .Values.config.addr | quote }}
-            - name: SYNCWELL_DATA_DIR
+            {{- if .Values.persistence.enabled }}
+            - name: SYNCWELL_DATA
               value: {{ .Values.persistence.mountPath | quote }}
+            {{- end }}
             - name: SYNCWELL_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "syncwell.fullname" . }}-secret
                   key: secret
+                  {{- if .Values.config.insecure }}
                   optional: true
+                  {{- end }}
             - name: SYNCWELL_ADMIN_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "syncwell.fullname" . }}-secret
                   key: admin-token
+                  {{- if .Values.config.insecure }}
                   optional: true
+                  {{- end }}
             {{- if .Values.redis.enabled }}
-            - name: SYNCWELL_REDIS_ADDR
-              value: {{ .Values.redis.addr | quote }}
-            - name: SYNCWELL_REDIS_PASSWORD
+            - name: SYNCWELL_CLUSTER_MODE
+              value: "redis"
+            - name: SYNCWELL_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: SYNCWELL_REDIS_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ include "syncwell.fullname" . }}-secret
-                  key: redis-password
-                  optional: true
+                  key: redis-url
+            - name: SYNCWELL_NODE_ADVERTISE
+              value: {{ .Values.redis.nodeAdvertise | quote }}
             {{- end }}
-          {{- if .Values.draining.enabled }}
-          lifecycle:
-            preStop:
-              exec:
-                command: ["/bin/sh", "-c", "sleep {{ .Values.draining.preStopSleepSeconds }}"]
-          {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

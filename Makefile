@@ -189,7 +189,7 @@ clean:
 	rm -rf bin
 
 docker:
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t syncwell:$(VERSION) -t syncwell:latest .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t syncwell:$(VERSION) .
 
 container-smoke:
 	IMAGE=syncwell:ci VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_DATE=$(BUILD_DATE) node tests/e2e/container_smoke.mjs

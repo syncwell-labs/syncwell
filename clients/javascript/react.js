@@ -75,6 +75,9 @@ export function useAwareness() {
 
 export function useStorage(key, fallback = null) {
   const client = useSyncwell();
+  const fallbackRef = React.useRef(fallback);
+  fallbackRef.current = fallback;
+
   const [value, setValue] = React.useState(() => {
     const current = client.get(key);
     return current !== undefined ? current : fallback;
@@ -83,11 +86,12 @@ export function useStorage(key, fallback = null) {
   React.useEffect(() => {
     const update = () => {
       const current = client.get(key);
-      setValue(current !== undefined ? current : fallback);
+      setValue(current !== undefined ? current : fallbackRef.current);
     };
+    update();
     client.on("change", update);
     return () => client.off("change", update);
-  }, [client, key, fallback]);
+  }, [client, key]);
 
   const setStorageValue = React.useCallback(
     (nextValue) => {
@@ -101,16 +105,15 @@ export function useStorage(key, fallback = null) {
 
 export function usePresence(initialState) {
   const awareness = useAwareness();
-  const [presence, setPresence] = React.useState(() => {
-    if (initialState) {
-      awareness.update(initialState);
-    }
-    return { ...awareness.local, ...(initialState || {}) };
-  });
+  const initialRef = React.useRef(initialState);
+  const [presence, setPresence] = React.useState(() => ({
+    ...awareness.local,
+    ...(initialState || {}),
+  }));
 
   React.useEffect(() => {
-    if (initialState) {
-      awareness.update(initialState);
+    if (initialRef.current) {
+      awareness.update(initialRef.current);
     }
     const handler = (states) => {
       const selfState = states.find((s) => s.self);
@@ -200,6 +203,8 @@ export function useSelf() {
 
 export function useMutation(fn) {
   const client = useSyncwell();
+  const fnRef = React.useRef(fn);
+  fnRef.current = fn;
   return React.useCallback(
     (...args) => {
       let result;
@@ -210,11 +215,11 @@ export function useMutation(fn) {
           get: (k) => client.get(k),
           batch: (inner) => client.batch(inner),
         };
-        result = fn(ctx, ...args);
+        result = fnRef.current(ctx, ...args);
       });
       return result;
     },
-    [client, fn]
+    [client]
   );
 }
 

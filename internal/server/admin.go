@@ -12,12 +12,32 @@ import (
 //go:embed admin.html
 var adminHTML []byte
 
+//go:embed admin.css
+var adminCSS []byte
+
+//go:embed admin.js
+var adminJS []byte
+
 // ServeAdminUI serves the static dashboard shell. It contains no room data;
 // every data request is authenticated with a bearer admin token.
 func (h *Hub) ServeAdminUI(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(adminHTML)
+}
+
+// ServeAdminCSS serves the admin dashboard stylesheet.
+func (h *Hub) ServeAdminCSS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write(adminCSS)
+}
+
+// ServeAdminJS serves the admin dashboard script.
+func (h *Hub) ServeAdminJS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write(adminJS)
 }
 
 type adminRoom struct {
@@ -114,8 +134,9 @@ func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 	case "purge":
 		err := h.PurgeRoom(room, RequestID(req.Context()))
 		if err != nil {
+			LogRequestEvent(req, "room_purge_error", map[string]any{"room": h.logRoomID(room), "error": err.Error()})
 			h.recordAudit(req, "room.purge", room, "error")
-			http.Error(w, err.Error(), http.StatusConflict)
+			http.Error(w, "room purge failed", http.StatusConflict)
 			return
 		}
 		h.recordAudit(req, "room.purge", room, "ok")

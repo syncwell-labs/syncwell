@@ -251,3 +251,35 @@ func TestRedisOwnedRoomFencesPeerAndRestoresAfterRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type pingRedisStore struct {
+	*fakeRedisRoomStore
+	pingErr error
+}
+
+func (p *pingRedisStore) Ping(context.Context) error {
+	return p.pingErr
+}
+
+func TestServeReadyChecksRedisPing(t *testing.T) {
+	store := &pingRedisStore{fakeRedisRoomStore: &fakeRedisRoomStore{clock: newFakeRedisClock()}}
+	h := NewHub(Config{
+		ClusterMode:   "redis",
+		NodeID:        "node-a",
+		RedisRoomLog:  store,
+		NodeAdvertise: map[string]string{"node-a": "wss://a.example/ws"},
+	})
+
+	rrOK := httptest.NewRecorder()
+	h.ServeReady(rrOK, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rrOK.Code != http.StatusOK {
+		t.Fatalf("/readyz with healthy Redis = %d, want 200", rrOK.Code)
+	}
+
+	store.pingErr = context.DeadlineExceeded
+	rrFail := httptest.NewRecorder()
+	h.ServeReady(rrFail, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rrFail.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/readyz with failing Redis = %d, want 503", rrFail.Code)
+	}
+}

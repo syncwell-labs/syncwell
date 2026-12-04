@@ -530,7 +530,6 @@ func main() {
 	})
 	if traceErr != nil {
 		server.LogEvent("tracing_init_error", map[string]any{"error": traceErr.Error(), "note": "continuing without tracing"})
-		log.Printf("warning: tracing disabled: %v", traceErr)
 	}
 
 	mode, err := store.ParseFsyncMode(*fsyncMode)
@@ -641,7 +640,7 @@ func main() {
 		if adverts[strings.TrimSpace(*nodeID)] == "" {
 			log.Fatal("-cluster-mode=redis requires -node-advertise for this -node-id")
 		}
-		options, err := redis.ParseURL(*redisURL)
+		options, err := configureRedisOptions(*redisURL)
 		if err != nil {
 			log.Fatalf("invalid -redis-url (SYNCWELL_REDIS_URL): %v", err)
 		}
@@ -685,7 +684,6 @@ func main() {
 		oidcVerifier = verifier
 		if oidcErr != nil {
 			server.LogEvent("oidc_jwks_unavailable", map[string]any{"error": oidcErr.Error(), "note": "tokens fail closed until a JWKS fetch succeeds"})
-			log.Printf("warning: OIDC enabled but JWKS is not available yet: %v", oidcErr)
 		} else {
 			server.LogEvent("oidc_enabled", map[string]any{"issuer": *oidcIssuer, "audience": *oidcAudience, "room_claim": *oidcRoomClaim, "caps_claim": *oidcCapsClaim})
 		}
@@ -702,20 +700,20 @@ func main() {
 	hub := server.NewHub(cfg)
 	if *retention > 0 {
 		if err := hub.SweepRetentionAt(time.Now()); err != nil {
-			log.Printf("retention startup sweep failed: %v", err)
+			server.LogEvent("retention_startup_sweep_error", map[string]any{"error": err.Error()})
 		}
 		go func() {
 			t := time.NewTicker(24 * time.Hour)
 			defer t.Stop()
 			for range t.C {
 				if err := hub.SweepRetentionAt(time.Now()); err != nil {
-					log.Printf("retention sweep failed: %v", err)
+					server.LogEvent("retention_sweep_error", map[string]any{"error": err.Error()})
 				}
 			}
 		}()
 	}
 	if err := auditUnsafeStartup(auditLogger, *insecure, *allowAnyOrigin); err != nil {
-		log.Printf("could not write startup audit event: %v", err)
+		server.LogEvent("startup_audit_error", map[string]any{"error": err.Error()})
 	}
 	if *secret != "" {
 		server.LogEvent("room_token_auth_enabled", map[string]any{"caps": "read,write,presence"})
@@ -740,6 +738,8 @@ func main() {
 	mux.Handle("/cluster/event", hub.ClusterHandler(hub.ServeClusterEvent))
 	mux.Handle("/cluster/digest", hub.ClusterHandler(hub.ServeClusterDigest))
 	mux.Handle("/admin", hub.AdminHandler(server.BodyLimit(hub.ServeAdminUI, 1<<20)))
+	mux.Handle("/admin/app.css", hub.AdminHandler(server.BodyLimit(hub.ServeAdminCSS, 1<<20)))
+	mux.Handle("/admin/app.js", hub.AdminHandler(server.BodyLimit(hub.ServeAdminJS, 1<<20)))
 	mux.Handle("/admin/api/rooms", hub.AdminHandler(server.BodyLimit(hub.ServeAdminRooms, 1<<20)))
 	mux.Handle("/admin/api/rooms/", hub.AdminHandler(server.BodyLimit(hub.ServeAdminRoomAction, 1<<20)))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -791,16 +791,16 @@ func main() {
 	// Only allowed file types are served: .js, .mjs, .cjs, .map, .d.ts, .css.
 	// Directories, symlinks, dotfiles and disallowed extensions are rejected.
 	if _, err := os.Stat(*sdk); err == nil {
-		mux.Handle("/sdk/", http.StripPrefix("/sdk/", http.FileServer(server.SafeSDKFS(*sdk))))
+		mux.Handle("/sdk/", server.WithCacheControl(http.StripPrefix("/sdk/", http.FileServer(server.SafeSDKFS(*sdk))), "public, max-age=300"))
 	}
 	if _, err := os.Stat(*static); err == nil {
-		mux.Handle("/", http.FileServer(server.NoDirListFS(*static)))
+		mux.Handle("/", server.WithCacheControl(http.FileServer(server.NoDirListFS(*static)), "public, max-age=300"))
 		server.LogEvent("serving_demo", map[string]any{"dir": *static})
 	}
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.TracingMiddleware(server.RejectSDKTraversal(mux)),
+		Handler:           server.TracingMiddleware(server.GzipMiddleware(server.RecoverMiddleware(server.RejectSDKTraversal(mux)))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -810,13 +810,62 @@ func main() {
 		srv.TLSConfig = &tls.Config{MinVersion: tlsMinVersion}
 	}
 
-	// Graceful shutdown: drain connections and flush persistence on SIGINT/TERM.
+	// Graceful shutdown: mark unready immediately, drain HTTP connections, then
+	// flush rooms, store, and traces on SIGINT/SIGTERM before main exits.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+
+	scheme := "http"
+	if *tlsCert != "" {
+		scheme = "https"
+	}
+	server.LogEvent("startup", map[string]any{"version": version.String(), "addr": *addr, "scheme": scheme, "websocket": "/ws?room=ID"})
+	printStartupBanner(scheme, *addr, *static, *data, *secret != "", secretGenerated)
+	var traceShutdown func(context.Context) error
+	if tracerProvider != nil {
+		traceShutdown = tracerProvider.Shutdown
+	}
+	serveErr := serveWithShutdown(srv, hub, st, traceShutdown, *shutdownTimeout, sig, func() error {
+		if *tlsCert != "" {
+			versionName := "1.3"
+			if tlsMinVersion == tls.VersionTLS12 {
+				versionName = "1.2"
+			}
+			server.LogEvent("tls_enabled", map[string]any{"cert": *tlsCert, "min_version": versionName})
+			return srv.ListenAndServeTLS(*tlsCert, *tlsKey)
+		}
+		return srv.ListenAndServe()
+	})
+	if serveErr != nil {
+		log.Fatal(serveErr)
+	}
+}
+
+func serveWithShutdown(
+	srv *http.Server,
+	hub *server.Hub,
+	st store.Store,
+	traceShutdown func(context.Context) error,
+	shutdownTimeout time.Duration,
+	sig <-chan os.Signal,
+	serve func() error,
+) error {
+	shutdownDone := make(chan struct{})
+	stopWatch := make(chan struct{})
 	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		<-sig
-		server.LogEvent("shutdown_start", map[string]any{"addr": *addr})
-		ctx, cancel := context.WithTimeout(context.Background(), *shutdownTimeout)
+		defer close(shutdownDone)
+		select {
+		case _, ok := <-sig:
+			if !ok {
+				return
+			}
+		case <-stopWatch:
+			return
+		}
+		server.LogEvent("shutdown_start", map[string]any{"addr": srv.Addr})
+		hub.MarkClosing()
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			server.LogEvent("http_shutdown_error", map[string]any{"error": err.Error()})
@@ -827,31 +876,19 @@ func main() {
 		if st != nil {
 			_ = st.Close()
 		}
-		if tracerProvider != nil {
-			_ = tracerProvider.Shutdown(ctx)
+		if traceShutdown != nil {
+			_ = traceShutdown(ctx)
 		}
 	}()
 
-	scheme := "http"
-	if *tlsCert != "" {
-		scheme = "https"
+	err := serve()
+	close(stopWatch)
+	if err != nil && err != http.ErrServerClosed {
+		<-shutdownDone
+		return err
 	}
-	server.LogEvent("startup", map[string]any{"version": version.String(), "addr": *addr, "scheme": scheme, "websocket": "/ws?room=ID"})
-	printStartupBanner(scheme, *addr, *static, *data, *secret != "", secretGenerated)
-	var serveErr error
-	if *tlsCert != "" {
-		versionName := "1.3"
-		if tlsMinVersion == tls.VersionTLS12 {
-			versionName = "1.2"
-		}
-		server.LogEvent("tls_enabled", map[string]any{"cert": *tlsCert, "min_version": versionName})
-		serveErr = srv.ListenAndServeTLS(*tlsCert, *tlsKey)
-	} else {
-		serveErr = srv.ListenAndServe()
-	}
-	if serveErr != nil && serveErr != http.ErrServerClosed {
-		log.Fatal(serveErr)
-	}
+	<-shutdownDone
+	return nil
 }
 
 // printStartupBanner writes the human-readable "what do I do now" summary to
@@ -892,6 +929,32 @@ func displayURL(scheme, addr string) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
+func configureRedisOptions(rawURL string) (*redis.Options, error) {
+	options, err := redis.ParseURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if options.DialTimeout == 0 {
+		options.DialTimeout = 3 * time.Second
+	}
+	if options.ReadTimeout == 0 {
+		options.ReadTimeout = 2 * time.Second
+	}
+	if options.WriteTimeout == 0 {
+		options.WriteTimeout = 2 * time.Second
+	}
+	if options.PoolSize == 0 {
+		options.PoolSize = 32
+	}
+	if options.MinIdleConns == 0 {
+		options.MinIdleConns = 4
+	}
+	if options.PoolTimeout == 0 {
+		options.PoolTimeout = 3 * time.Second
+	}
+	return options, nil
+}
+
 func envOr(key, def string) string {
 	noteEnv(key)
 	if v := os.Getenv(key); v != "" {
@@ -908,7 +971,7 @@ func envFloat(key string, def float64) float64 {
 	}
 	v, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
-		log.Printf("warning: %s=%q is not a number — using default %v", key, raw, def)
+		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "number"})
 		return def
 	}
 	return v
@@ -922,7 +985,7 @@ func envInt(key string, def int) int {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil {
-		log.Printf("warning: %s=%q is not an integer — using default %d", key, raw, def)
+		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "integer"})
 		return def
 	}
 	return v
@@ -936,7 +999,7 @@ func envInt64(key string, def int64) int64 {
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		log.Printf("warning: %s=%q is not an integer — using default %d", key, raw, def)
+		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "int64"})
 		return def
 	}
 	return v
@@ -950,7 +1013,7 @@ func envDuration(key string, def time.Duration) time.Duration {
 	}
 	v, err := time.ParseDuration(raw)
 	if err != nil {
-		log.Printf("warning: %s=%q is not a duration (use e.g. 5ms, 30s, 2m) — using default %s", key, raw, def)
+		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def.String(), "expected": "duration"})
 		return def
 	}
 	return v
@@ -974,7 +1037,7 @@ func envBool(key string, def bool) bool {
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		log.Printf("warning: %s=%q is not a boolean (use true/false or 1/0) — using default %v", key, raw, def)
+		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "boolean"})
 		return def
 	}
 	return v

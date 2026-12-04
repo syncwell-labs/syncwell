@@ -24,8 +24,9 @@ test("collaborative text demo exposes a labelled editor and live status", () => 
 
 test("kanban demo exposes keyboard-friendly controls and labels", () => {
   const html = read("examples/demos/kanban.html");
+  const script = read("examples/demos/kanban.js");
   assert.match(html, /aria-live="polite"/);
   assert.match(html, /People here/);
-  assert.match(html, /Delete card/);
-  assert.match(html, /Add a card/);
+  assert.match(script, /Delete card/);
+  assert.match(script, /Add a card/);
 });

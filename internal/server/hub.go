@@ -829,7 +829,7 @@ func (r *Room) loop() {
 				r.noteClock(c.client, c.in.Register.TS.Counter)
 				winner, err := r.applyAndPersist(c.in.Key, *c.in.Register)
 				if err != nil {
-					r.sendTo(c.client, Outbound{Type: msgError, Data: json.RawMessage(`"` + err.Error() + `"`)})
+					r.sendTo(c.client, Outbound{Type: msgError, Data: errorJSON(err)})
 					continue
 				}
 				r.broadcast(Outbound{Type: msgOp, Key: c.in.Key, Register: &winner}, nil)
@@ -907,7 +907,7 @@ func (r *Room) loop() {
 			}
 			r.noteClock(c.client, maxCounter)
 			if applyFailed != nil {
-				r.sendTo(c.client, Outbound{Type: msgError, Data: json.RawMessage(`"` + applyFailed.Error() + `"`)})
+				r.sendTo(c.client, Outbound{Type: msgError, Data: errorJSON(applyFailed)})
 				continue
 			}
 			// Send only registers newer than the client's state vector. Anything
@@ -979,7 +979,7 @@ func (r *Room) loop() {
 			if applyFailed != nil {
 				// One structured failure, and no snapshot: the client must
 				// retry rather than believe a partially-durable merge landed.
-				r.sendTo(c.client, Outbound{Type: msgError, Data: json.RawMessage(`"` + applyFailed.Error() + `"`)})
+				r.sendTo(c.client, Outbound{Type: msgError, Data: errorJSON(applyFailed)})
 				continue
 			}
 			r.sendTo(c.client, Outbound{Type: msgSnapshot, State: r.doc.Snapshot(), Epoch: r.epoch})
@@ -1948,6 +1948,12 @@ func (h *Hub) Ready() bool {
 	return !h.closing.Load()
 }
 
+// MarkClosing marks the hub as shutting down so /readyz immediately reports
+// unready while HTTP listeners drain.
+func (h *Hub) MarkClosing() {
+	h.closing.Store(true)
+}
+
 func (h *Hub) recordCommandQueueFull(room string) {
 	h.commandQueueRejects.Add(1)
 	now := time.Now().UnixNano()
@@ -2241,6 +2247,17 @@ func (h *Hub) StatsContext(ctx context.Context) (map[string]RoomStats, bool) {
 }
 
 var clientSeq uint64
+
+func errorJSON(err error) json.RawMessage {
+	if err == nil {
+		return json.RawMessage(`"unknown error"`)
+	}
+	b, marshalErr := json.Marshal(err.Error())
+	if marshalErr != nil {
+		return json.RawMessage(`"internal error"`)
+	}
+	return json.RawMessage(b)
+}
 
 func nextClientID() string {
 	return "c" + strconv.FormatUint(atomic.AddUint64(&clientSeq, 1), 10)

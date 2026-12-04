@@ -123,7 +123,7 @@ func TestTracingMiddlewareSetsSecurityHeaders(t *testing.T) {
 	if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
 		t.Fatalf("X-Frame-Options = %q", got)
 	}
-	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") || strings.Contains(got, "'unsafe-inline'") {
 		t.Fatalf("Content-Security-Policy = %q", got)
 	}
 }

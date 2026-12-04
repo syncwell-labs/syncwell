@@ -5,8 +5,17 @@ metadata:
   labels:
     {{- include "syncwell.labels" . | nindent 4 }}
 data:
-  maxRooms: {{ .Values.config.maxRooms | quote }}
-  idleRoomTTL: {{ .Values.config.idleRoomTTL | quote }}
-  maxMessageBytes: {{ .Values.config.limits.maxMessageBytes | quote }}
-  maxMessagesPerSecond: {{ .Values.config.limits.maxMessagesPerSecond | quote }}
-  maxDocBytes: {{ .Values.config.limits.maxDocBytes | quote }}
+  SYNCWELL_ADDR: {{ .Values.config.addr | quote }}
+  SYNCWELL_REQUIRE_ORIGINS: {{ .Values.config.requireOrigins | quote }}
+  {{- if .Values.config.origins }}
+  SYNCWELL_ORIGINS: {{ .Values.config.origins | quote }}
+  {{- end }}
+  {{- if .Values.config.insecure }}
+  SYNCWELL_INSECURE: "true"
+  {{- end }}
+  SYNCWELL_MAX_ROOMS: {{ .Values.config.maxRooms | quote }}
+  SYNCWELL_IDLE_ROOM_TTL: {{ .Values.config.idleRoomTTL | quote }}
+  SYNCWELL_SHUTDOWN_TIMEOUT: {{ .Values.config.shutdownTimeout | quote }}
+  SYNCWELL_MAX_MESSAGE_BYTES: {{ .Values.config.limits.maxMessageBytes | quote }}
+  SYNCWELL_MAX_MESSAGES_PER_SECOND: {{ .Values.config.limits.maxMessagesPerSecond | quote }}
+  SYNCWELL_MAX_DOC_BYTES: {{ .Values.config.limits.maxDocBytes | quote }}

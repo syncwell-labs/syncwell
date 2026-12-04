@@ -1,41 +1,34 @@
-# Render Blueprint: free hosted demo (no credit card required).
+# Render Blueprint for Syncwell.
 #
 # Deploy: Render Dashboard -> New -> Blueprint -> select this repo.
-# The image is pinned to the v0.4.0 multi-arch digest so redeploys are
-# reproducible. Free services sleep after 15 minutes without inbound traffic
-# and have no persistent disk, so rooms live in memory and reset on restart.
-# For durable production hosting use a paid plan with a disk and set
-# SYNCWELL_DATA to the mount path.
+# Free services sleep after 15 minutes without inbound traffic and have no
+# persistent disk, so rooms live in memory and reset on restart. For durable
+# production hosting, use a paid plan with a disk and set SYNCWELL_DATA.
 services:
   - type: web
-    name: syncwell-demo
+    name: syncwell
     runtime: image
     plan: free
     region: singapore
     image:
-      # Kept on the last published digest until the syncwell-labs v0.5.0 image
-      # exists and pulls anonymously (see docs/operations/RELEASE_CHECKLIST.md).
-      # Do not switch the owner before the replacement digest is published:
-      # Render would fail to pull the image.
-      url: ghcr.io/nil-vaghani/syncwell@sha256:f37fc729237873b75c94824ba5503908800a98990fa35f30fcbf7314f5dbc1d2
+      # Replace tag with the immutable @sha256: digest published by the v0.5.0
+      # Release workflow (see docs/operations/RELEASE_CHECKLIST.md).
+      url: ghcr.io/syncwell-labs/syncwell:0.5.0
     healthCheckPath: /healthz
     envVars:
-      # Throwaway public demo: no room tokens, in-memory rooms only. Keep the
-      # admin token set so /stats and /metrics stay protected.
-      - key: SYNCWELL_INSECURE
-        value: "1"
-      # The demo is a browser app embedded in the Render URL and is deliberately
-      # open. This marks cross-origin access as an explicit choice; production
-      # deployments must set SYNCWELL_ORIGINS and leave this unset.
-      - key: SYNCWELL_ALLOW_ANY_ORIGIN
-        value: "1"
+      - key: SYNCWELL_SECRET
+        generateValue: true
       - key: SYNCWELL_ADMIN_TOKEN
         generateValue: true
+      - key: SYNCWELL_REQUIRE_AUTH
+        value: "true"
+      - key: SYNCWELL_REQUIRE_ORIGINS
+        value: "true"
       - key: SYNCWELL_MAX_ROOMS
         value: "200"
       - key: SYNCWELL_MAX_CLIENTS
         value: "200"
-      # Set this in the dashboard after the service URL and any custom domain
-      # are known, e.g. https://syncwell-demo.onrender.com
-      # - key: SYNCWELL_ORIGINS
-      #   sync: false
+      # Set this in the Render dashboard to the exact deployed origin, e.g.
+      # https://syncwell.onrender.com (required when SYNCWELL_REQUIRE_ORIGINS=true).
+      - key: SYNCWELL_ORIGINS
+        sync: false
