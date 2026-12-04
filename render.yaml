@@ -11,9 +11,9 @@ services:
     plan: free
     region: singapore
     image:
-      # Replace tag with the immutable @sha256: digest published by the v0.5.1
+      # Replace tag with the immutable @sha256: digest published by the v0.5.2
       # Release workflow (see docs/operations/RELEASE_CHECKLIST.md).
-      url: ghcr.io/syncwell-labs/syncwell:0.5.1
+      url: ghcr.io/syncwell-labs/syncwell:0.5.2
     healthCheckPath: /healthz
     envVars:
       - key: SYNCWELL_SECRET
