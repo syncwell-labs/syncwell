@@ -275,11 +275,19 @@ func TestDigestAntiEntropyImprovesConvergenceTimeUnderLoss(t *testing.T) {
 		h := NewHub(Config{Store: st, AdminToken: "secret", IdleRoomTTL: -1})
 		attempts := &atomic.Int32{}
 		mux := http.NewServeMux()
-		mux.Handle("/cluster/digest", h.ClusterHandler(h.ServeClusterDigest))
+		sleepTransfer := func(r *http.Request) {
+			// Model transfer time at 10 MB/s on both endpoints so payload-size
+			// savings remain well above CI runner scheduling jitter (~20ms).
+			if r.ContentLength > 0 {
+				time.Sleep(time.Duration(r.ContentLength) * 100 * time.Nanosecond)
+			}
+		}
+		mux.Handle("/cluster/digest", h.ClusterHandler(func(w http.ResponseWriter, r *http.Request) {
+			sleepTransfer(r)
+			h.ServeClusterDigest(w, r)
+		}))
 		mux.Handle("/cluster/event", h.ClusterHandler(func(w http.ResponseWriter, r *http.Request) {
-			// Model transfer time at 100 MB/s so the payload-size effect is
-			// visible without relying on external network conditions.
-			time.Sleep(time.Duration(r.ContentLength) * 10 * time.Nanosecond)
+			sleepTransfer(r)
 			n := attempts.Add(1)
 			if n == 1 {
 				http.Error(w, "simulated 10% loss", http.StatusServiceUnavailable)
@@ -308,7 +316,7 @@ func TestDigestAntiEntropyImprovesConvergenceTimeUnderLoss(t *testing.T) {
 			if converged(st, expected) {
 				return true
 			}
-			time.Sleep(time.Millisecond)
+			time.Sleep(5 * time.Millisecond)
 		}
 		return converged(st, expected)
 	}
@@ -375,8 +383,8 @@ func TestDigestAntiEntropyImprovesConvergenceTimeUnderLoss(t *testing.T) {
 		t.Fatal("digest delta did not converge")
 	}
 	deltaTime = time.Since(deltaStart)
-	if deltaBytes >= baselineBytes {
-		t.Fatalf("delta bytes=%d did not beat full snapshot baseline=%d", deltaBytes, baselineBytes)
+	if deltaBytes >= baselineBytes/2 {
+		t.Fatalf("delta bytes=%d did not achieve expected savings vs full snapshot baseline=%d", deltaBytes, baselineBytes)
 	}
 	if deltaTime >= baselineTime {
 		t.Fatalf("delta convergence=%s did not beat full snapshot baseline=%s", deltaTime, baselineTime)
