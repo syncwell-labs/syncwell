@@ -380,6 +380,7 @@ summary {
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   color: var(--sw-ink-2);
+  transition: color 200ms var(--sw-ease);
 }
 
 .sw-dot {
@@ -389,10 +390,25 @@ summary {
   border-radius: 1px;
   flex-shrink: 0;
   background-color: var(--sw-ink-3);
+  transition: background-color 200ms var(--sw-ease),
+    opacity 200ms var(--sw-ease),
+    transform 200ms var(--sw-ease);
 }
 
 .sw-dot-ok {
   background-color: var(--sw-ok);
+  animation: sw-dot-pulse 2.8s var(--sw-ease) infinite;
+}
+
+@keyframes sw-dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
 }
 
 .sw-dot-warn {
@@ -465,6 +481,8 @@ summary {
   border: 1px solid var(--vp-c-divider);
   border-radius: 6px;
   background: transparent;
+  transition: border-color 150ms var(--sw-ease),
+    transform 150ms var(--sw-ease);
 }
 
 .VPFeature .title {
@@ -585,7 +603,12 @@ html.dark .vp-doc div[class*="language-"] > .lang {
       transform: translateY(-1px);
     }
     .VPButton:active {
-      transform: scale(0.97);
+      transform: scale(0.98);
+    }
+
+    .VPFeature:hover {
+      border-color: var(--sw-border-strong);
+      transform: translateY(-2px);
     }
 
     .vp-doc a:hover {
