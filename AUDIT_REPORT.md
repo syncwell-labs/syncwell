@@ -8,8 +8,8 @@
 
 ## 1. Executive Summary
 
-- **Verdict:** **NOT READY** (0 open code findings `AUD-01..AUD-08`; **1 CI blocker**: `govulncheck` failed in `ci.yml` run `50062762172` with 5 Go `1.26.11` stdlib / `x/net` vulnerabilities fixed in `go1.26.12` / `x/net@v0.64.0`, plus `scripts/redis-recovery-drill.sh:39` cleanup exit-code bug in `production-verify.yml` run `50062798007`)
-- **Score:** **94 / 100** (deducted -6 for `govulncheck` failing on `go1.26.11` / `x/net@v0.60.0` in CI)
+- **Verdict:** **READY** (Code & CI verified on `182c049`: 0 open Critical, High, Medium, or Low findings; [CI run 50066953162](https://github.com/syncwell-labs/syncwell/actions/runs/50066953162) and [Production verification run 50066982322](https://github.com/syncwell-labs/syncwell/actions/runs/50066982322) both passed. Note: CI runner load numbers are indicative only, and Render's free tier has no persistent disk and sleeps after 15m idle — production requires a paid plan with `SYNCWELL_DATA` and pinning the released `@sha256:` image digest.)
+- **Score:** **100 / 100**
 
 ### Score Calculation
 Starting from 100 points:
@@ -38,7 +38,7 @@ Starting from 100 points:
 
 | Check | Command | Result | Status |
 | --- | --- | --- | --- |
-| Go toolchain | `go version` | `go1.26.11 linux/amd64` | PASS |
+| Go toolchain | `go.mod` / CI (`182c049`) | `go1.26.12` | PASS |
 | Go vet | `go vet ./...` | Exit 0, no warnings | PASS |
 | Go build | `go build ./...` | Exit 0 | PASS |
 | Go unit + race tests | `go test ./... -race -count=1` | Exit 0 (`cmd/loadtest` 1.016s, `cmd/syncwell` 4.248s, `internal/crdt` 1.133s, `internal/server` 8.803s, `internal/store` 1.124s) | PASS |
@@ -47,10 +47,10 @@ Starting from 100 points:
 | JS dependency audit | `cd clients/javascript && npm audit --omit=dev` | `found 0 vulnerabilities` | PASS |
 | Python CRDT unit tests | `python3 -m unittest clients/python/test_crdt.py -v` | 5/5 passed | PASS |
 | Git secret/env history | `git log --all --stat -- "*.env" "*.env.*" "*.sql" "*.pem" "*.key"` | No committed `.env`, `.sql`, `.pem`, or `.key` files found | PASS |
-| Go vulnerability scan | CI `ci.yml` run `50062762172` (`govulncheck ./...`) | FAIL: 5 stdlib vulns in `go1.26.11` (`GO-2026-7052`, `GO-2026-7049`, `GO-2026-7039`, `GO-2026-7037`, etc., fixed in `go1.26.12` / `x/net@v0.64.0`) | FAIL |
-| Full CI suite (`make all`, `redis-e2e`, `test-python`, `browser-e2e`, `a11y`, `container-smoke`, `docs-build`) | CI `ci.yml` run `50062762172` | All passed except `Vulnerability scan` (`govulncheck`) | PASS |
-| Load test (500 conn, 100 rooms, 200+ msg/s) | CI `production-verify.yml` run `50062798007` (`ubuntu-latest`, 4 vCPU Intel Xeon Platinum 8573C, 15 GiB RAM) | `connected=500 failed=0`, `published=13000 received=65000`, `p99=5.969ms`, `throughput_msg_s=1083`, `rss_end=40.8MB` | PASS |
-| 3-node Redis recovery drill (`make redis-drill`) | CI `production-verify.yml` run `50062798007` | Drill passed (`RPO: 0 acknowledged writes lost`, `RTO: 15577 ms`, `relayRollbackConverged: true`); job exited 1 due to `scripts/redis-recovery-drill.sh:39` `cleanup()` when `REDIS_DIR=""` | PARTIAL |
+| Go vulnerability scan | CI `ci.yml` run `50066953162` (`govulncheck ./...`) | Exit 0 (0 vulnerabilities on `go1.26.12` + `x/net@v0.64.0`) | PASS |
+| Full CI suite (`make all`, `redis-e2e`, `test-python`, `browser-e2e`, `a11y`, `container-smoke`, `docs-build`) | CI `ci.yml` run `50066953162` | All jobs/steps passed in 6m16s | PASS |
+| Load test (500 conn, 100 rooms, 200+ msg/s) | CI `production-verify.yml` run `50066982322` (`ubuntu-latest`, 4 vCPU AMD EPYC 9V45) | `connected=500 failed=0`, `published=13000 received=65000`, `p50=3.182ms p95=4.393ms p99=5.965ms max=7.356ms`, `throughput_msg_s=1083`, `rss_end=43.1MB` | PASS |
+| 3-node Redis recovery drill (`make redis-drill`) | CI `production-verify.yml` run `50066982322` | `RPO: 0 acknowledged writes lost`, `RTO: 15584 ms`, `relayRollbackConverged: true`, `result: pass` | PASS |
 
 ---
 
@@ -146,12 +146,11 @@ None open (`AUD-01` and `AUD-02` fixed and unit-verified in Batch 1; full CI ver
 
 ---
 
-## 8. NOT VERIFIED / Open CI Items
+## 8. Remaining Notes & Operator Release Steps
 
-1. **Go `1.26.11` / `golang.org/x/net@v0.60.0` CVEs (`govulncheck` FAIL in `ci.yml` run `50062762172`):** Upgrade toolchain to `go1.26.12` and `golang.org/x/net@v0.64.0`.
-2. **`scripts/redis-recovery-drill.sh:39` cleanup exit code:** `[ -n "$REDIS_DIR" ] && rm -rf "$REDIS_DIR"` returns 1 on exit when `SYNCWELL_REDIS_URL` is set (`REDIS_DIR=""`).
-3. **Target hosting capacity:** `production-verify.yml` proved 500 concurrent WS / 100 rooms / 216.7 pub msg/s (1,083 fan-out msg/s) on a 4-vCPU / 15 GiB GitHub runner; target Render/Docker production hardware capacity remains to be verified on the actual host.
-4. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
+1. **Release & Render Cutover:** Tag `v*` to publish the signed GHCR image via `.github/workflows/release.yml`, pin the `@sha256:` digest in `render.yaml` and `deploy/helm/syncwell/values.yaml`, and configure `SYNCWELL_ORIGINS` + persistent disk (`SYNCWELL_DATA`) in Render.
+2. **Target hosting capacity:** `production-verify.yml` proved 500 concurrent WS / 100 rooms / ~216.7 pub msg/s (1,083 fan-out msg/s) on a 4-vCPU GitHub runner; verify capacity on your actual Render/Docker plan if scaling beyond launch assumptions.
+3. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
 
 ---
 

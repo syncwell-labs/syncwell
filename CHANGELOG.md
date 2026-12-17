@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.5.3
+
+### Security, reliability & SDK fixes
+- **Shutdown durability (`AUD-01`):** Prevent `SIGTERM`/`SIGINT` shutdown from compacting `FileStore` or overwriting Redis snapshots when room load failed (`r.loadErr != nil`), preserving failed-load logs intact.
+- **Python CRDT conformance (`AUD-02`):** Implement RFC 8785 JCS (`_format_es_number`, `_es_string`, UTF-16 key ordering, UTF-8 byte comparison) in `clients/python/syncwell/crdt.py` so Python tie-breaks match Go and JavaScript.
+- **Demo token hygiene (`AUD-03`):** Scrub `?token=` via `history.replaceState` across all bundled demo pages (`index.js`, `kanban.js`, `sequence.js`, `playground.js`) and `inviteURL()`.
+- **Proxy auth guard (`AUD-04`):** Refuse startup when `-trust-proxy` is enabled without `-secret` or `-oidc-issuer` (unless `-insecure` is set), and log `loopback_no_auth` on unauthenticated loopback binds.
+- **Admin UI token isolation (`AUD-05`):** Keep the admin token in memory only (removed `sessionStorage` persistence, cleared on `pagehide`, and opened demo links with `rel="noopener noreferrer"`).
+- **OIDC admin scope (`AUD-08`):** Reject room-scoped OIDC tokens (`syncwell_room != "*"`) on cluster-wide `*` admin endpoints.
+- **Store error recovery (`AUD-07`):** Reset cached `bufio.Writer`/file handles on `FileStore.Append` write/flush errors so subsequent appends can recover cleanly.
+- **Toolchain & dependencies:** Upgrade Go toolchain to `1.26.12` and `golang.org/x/net` to `v0.64.0` (resolving `govulncheck` CVEs); fix `scripts/redis-recovery-drill.sh` cleanup exit code when `SYNCWELL_REDIS_URL` is set.
+
 ## Unreleased
 
 ### Breaking changes
