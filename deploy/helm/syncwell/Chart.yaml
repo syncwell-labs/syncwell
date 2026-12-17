@@ -16,3 +16,5 @@ sources:
 maintainers:
   - name: Syncwell Team
     email: maintainers@syncwell.org
+annotations:
+  artifacthub.io/license: MIT
