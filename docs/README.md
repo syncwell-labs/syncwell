@@ -11,7 +11,6 @@ links back into these files.
 | [`operations/`](operations/) | Deploy, operate, observe, back up, release | [`operations/OPERATIONS.md`](operations/OPERATIONS.md) |
 | [`product/`](product/) | Roadmap, milestones, governance, launch plan, benchmarks, working plan | [`product/ROADMAP.md`](product/ROADMAP.md) |
 | [`standards/`](standards/) | UX and accessibility standard every surface must satisfy | [`standards/UX_STANDARD.md`](standards/UX_STANDARD.md) |
-| [`audits/`](audits/) | Point-in-time audits and completion plans (historical, dated) | — |
 
 ## Quick map
 
