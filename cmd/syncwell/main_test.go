@@ -339,3 +339,18 @@ func TestConfigureRedisOptionsDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("explicit URL params should override defaults: size=%d dial=%v", custom.PoolSize, custom.DialTimeout)
 	}
 }
+
+func TestValidateAuthStartupRejectsTrustProxyWithoutAuth(t *testing.T) {
+	if err := validateAuthStartup(false, true, false, "", false); err == nil {
+		t.Fatal("expected error when -trust-proxy is enabled without auth or -insecure")
+	}
+	if err := validateAuthStartup(false, true, true, "", false); err != nil {
+		t.Fatalf("-trust-proxy with -insecure should be allowed: %v", err)
+	}
+	if err := validateAuthStartup(false, true, false, "sec", false); err != nil {
+		t.Fatalf("-trust-proxy with secret should be allowed: %v", err)
+	}
+	if err := validateAuthStartup(false, false, false, "", false); err != nil {
+		t.Fatalf("loopback dev without -trust-proxy should be allowed: %v", err)
+	}
+}

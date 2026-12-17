@@ -1114,15 +1114,19 @@ func (r *Room) loop() {
 			}
 
 		case "shutdown":
-			if r.store != nil {
-				if err := r.store.Compact(r.id, r.doc.Snapshot()); err != nil {
-					LogEvent("shutdown_room_flush_error", map[string]any{"room": r.logRoomID(), "error": err.Error()})
+			if r.loadErr != nil {
+				LogEvent("room_compact_refused", map[string]any{"room": r.logRoomID(), "error": r.loadErr.Error(), "reason": "shutdown"})
+			} else {
+				if r.store != nil {
+					if err := r.store.Compact(r.id, r.doc.Snapshot()); err != nil {
+						LogEvent("shutdown_room_flush_error", map[string]any{"room": r.logRoomID(), "error": err.Error()})
+					}
 				}
-			}
-			if r.redisLog != nil && r.redisOffset != "" {
-				if err := r.saveRedisSnapshot(); err != nil {
-					r.hub.redisStreamErrors.Add(1)
-					LogEvent("shutdown_redis_snapshot_error", map[string]any{"room": r.logRoomID(), "error": err.Error()})
+				if r.redisLog != nil && r.redisOffset != "" {
+					if err := r.saveRedisSnapshot(); err != nil {
+						r.hub.redisStreamErrors.Add(1)
+						LogEvent("shutdown_redis_snapshot_error", map[string]any{"room": r.logRoomID(), "error": err.Error()})
+					}
 				}
 			}
 			for cl := range r.clients {

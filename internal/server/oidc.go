@@ -360,6 +360,9 @@ func (v *OIDCVerifier) Verify(raw, room string, now time.Time) (TokenClaims, boo
 	if claimedRoom == "*" && room != "*" && room != "" {
 		return TokenClaims{}, false
 	}
+	if room == "*" && claimedRoom != "" && claimedRoom != "*" {
+		return TokenClaims{}, false
+	}
 	if room != "*" && claimedRoom != room && claimedRoom != "*" {
 		return TokenClaims{}, false
 	}

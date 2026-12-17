@@ -43,9 +43,22 @@
     return id;
   }
 
+  function consumeToken() {
+    const params = new URLSearchParams(location.search);
+    const token = params.get("token") || undefined;
+    if (token) {
+      params.delete("token");
+      const qs = params.toString();
+      const hash = location.hash || "";
+      history.replaceState(null, "", qs ? `${location.pathname}?${qs}${hash}` : `${location.pathname}${hash}`);
+    }
+    return token;
+  }
+
   function inviteURL(roomId, path) {
     const url = new URL(location.href);
     if (path) url.pathname = path;
+    url.searchParams.delete("token");
     url.searchParams.set("room", roomId);
     return url.toString();
   }
@@ -232,5 +245,5 @@
     };
   }
 
-  window.SyncwellDemo = { room, inviteURL, nav, welcome, share, status, isLocalHost, hueOf, peerName };
+  window.SyncwellDemo = { room, consumeToken, inviteURL, nav, welcome, share, status, isLocalHost, hueOf, peerName };
 })();

@@ -339,6 +339,11 @@ func TestOIDCAdminAllowed(t *testing.T) {
 	if !h.adminAllowed(req(signJWT(t, key, "k1", adminClaims))) {
 		t.Fatal("admin OIDC token rejected")
 	}
+	roomAdmin := baseClaims(issuer, "room-a")
+	roomAdmin["caps"] = "read write admin"
+	if h.adminAllowed(req(signJWT(t, key, "k1", roomAdmin))) {
+		t.Fatal("room-scoped OIDC token should not be allowed on cluster-wide admin routes")
+	}
 
 	open := NewHub(Config{})
 	if !open.adminAllowed(req("")) {

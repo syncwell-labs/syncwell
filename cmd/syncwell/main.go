@@ -691,8 +691,11 @@ func main() {
 		log.Fatal("-oidc-audience/-oidc-jwks require -oidc-issuer (or SYNCWELL_OIDC_ISSUER)")
 	}
 	cfg.OIDC = oidcVerifier
-	if *requireAuth && *secret == "" && oidcVerifier == nil {
-		log.Fatal("-require-auth is set but no room authentication is configured; set -secret/SYNCWELL_SECRET or -oidc-issuer")
+	if err := validateAuthStartup(*requireAuth, *trustProxy, *insecure, *secret, oidcVerifier != nil); err != nil {
+		log.Fatal(err)
+	}
+	if !publicBind(*addr) && !*insecure && *secret == "" && oidcVerifier == nil {
+		server.LogEvent("loopback_no_auth", map[string]any{"addr": *addr, "note": "loopback bind running without room/admin auth"})
 	}
 	if err := cfg.Validate(); err != nil {
 		log.Fatal(err)
@@ -1068,6 +1071,16 @@ func randomSecret() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+func validateAuthStartup(requireAuth, trustProxy, insecure bool, secret string, hasOIDC bool) error {
+	if requireAuth && secret == "" && !hasOIDC {
+		return fmt.Errorf("-require-auth is set but no room authentication is configured; set -secret/SYNCWELL_SECRET or -oidc-issuer")
+	}
+	if trustProxy && !insecure && secret == "" && !hasOIDC {
+		return fmt.Errorf("-trust-proxy requires room authentication (-secret/SYNCWELL_SECRET or -oidc-issuer) unless -insecure is set")
+	}
+	return nil
 }
 
 // secretFingerprint returns a short SHA-256 prefix for correlating log lines

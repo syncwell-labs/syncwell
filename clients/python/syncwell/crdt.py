@@ -7,14 +7,102 @@ associativity, and idempotence laws.
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+import math
+from typing import Any, Dict, Optional
+
+
+def _format_es_number(num: float) -> str:
+    """Format a number using ECMAScript Number::toString (RFC 8785 JCS)."""
+    if isinstance(num, int) and not isinstance(num, bool):
+        if abs(num) >= 10**21:
+            return _format_es_number(float(num))
+        return str(num)
+    if num == 0.0:
+        return "0"
+    if not math.isfinite(num):
+        raise ValueError(f"canonical JSON does not support non-finite float {num!r}")
+    neg = math.copysign(1.0, num) < 0
+    s = repr(abs(num))
+    if "e" in s or "E" in s:
+        mant, exp_str = s.lower().split("e", 1)
+        exp = int(exp_str)
+        digits = mant.replace(".", "")
+    elif "." in s:
+        int_part, frac_part = s.split(".", 1)
+        if int_part != "0":
+            digits = (int_part + frac_part).rstrip("0") or "0"
+            exp = len(int_part) - 1
+        else:
+            stripped = frac_part.lstrip("0")
+            leading_zeros = len(frac_part) - len(stripped)
+            digits = stripped.rstrip("0") or "0"
+            exp = -(leading_zeros + 1)
+    else:
+        digits = s.rstrip("0") or "0"
+        exp = len(s) - 1
+
+    n = exp + 1
+    k = len(digits)
+    if k <= n <= 21:
+        out = digits + "0" * (n - k)
+    elif 0 < n <= 21:
+        out = digits[:n] + "." + digits[n:]
+    elif -6 < n <= 0:
+        out = "0." + "0" * (-n) + digits
+    else:
+        out = digits if k == 1 else f"{digits[0]}.{digits[1:]}"
+        e = n - 1
+        out += f"e+{e}" if e >= 0 else f"e-{abs(e)}"
+    return f"-{out}" if neg else out
+
+
+def _es_string(s: str) -> str:
+    """Serialize a string with minimal RFC 8785 JCS escaping."""
+    out = ['"']
+    for ch in s:
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif ch == "\b":
+            out.append("\\b")
+        elif ch == "\f":
+            out.append("\\f")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _utf16_key(s: str) -> bytes:
+    """Return UTF-16BE bytes so Python sorting matches UTF-16 code-unit order."""
+    return s.encode("utf-16-be")
 
 
 def canonical_json(value: Any) -> str:
-    """Deterministic JSON formatting used for deterministic content tie-breaking."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Deterministic RFC 8785 (JCS) JSON formatting for content tie-breaking."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return _format_es_number(value)
+    if isinstance(value, str):
+        return _es_string(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        keys = sorted((str(k) for k in value.keys()), key=_utf16_key)
+        return "{" + ",".join(f"{_es_string(k)}:{canonical_json(value[k])}" for k in keys) + "}"
+    raise TypeError(f"canonical_json: unsupported type {type(value).__name__}")
 
 
 def register_after(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
@@ -23,7 +111,7 @@ def register_after(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     1. Higher logical counter wins.
     2. Higher lexicographical node ID wins.
     3. Delete (tombstone) beats write on equal timestamp.
-    4. Deterministic content tie-break (canonical JSON).
+    4. Deterministic content tie-break (canonical JCS UTF-8 bytes).
     """
     ta, tb = a.get("t", {}), b.get("t", {})
     ca, cb = ta.get("c", 0), tb.get("c", 0)
@@ -35,7 +123,7 @@ def register_after(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     da, db = bool(a.get("d")), bool(b.get("d"))
     if da != db:
         return da
-    return canonical_json(a.get("v")) > canonical_json(b.get("v"))
+    return canonical_json(a.get("v")).encode("utf-8") > canonical_json(b.get("v")).encode("utf-8")
 
 
 class Clock:

@@ -3,7 +3,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +100,100 @@ func TestHubShutdownLogsIncompleteRoomCountsForEveryDrainWait(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHubShutdownPreservesFileStoreOnLoadError(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Append("room", store.Record{Key: "k1", Reg: serverReg("v1", 1, "n1")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Append("room", store.Record{Key: "k2", Reg: serverReg("v2", 2, "n1")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, err := filepath.Glob(filepath.Join(dir, "*.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("expected 1 log file, got %v err=%v", logs, err)
+	}
+	before, err := os.ReadFile(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st2, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+
+	h := NewHub(Config{
+		Store:       st2,
+		IdleRoomTTL: -1,
+		Limits:      Limits{MaxDocEntries: 1},
+	})
+	if _, err := h.room("room"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait for loadPersisted() inside the room goroutine to finish.
+	h.Stats()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.ReadFile(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("shutdown altered failed-load room log:\nbefore=%q\nafter=%q", before, after)
+	}
+}
+
+func TestHubShutdownPreservesRedisStateOnLoadError(t *testing.T) {
+	clock := newFakeRedisClock()
+	reg1, _ := json.Marshal(serverReg("v1", 1, "n1"))
+	reg2, _ := json.Marshal(serverReg("v2", 2, "n1"))
+	fake := &fakeRedisRoomStore{
+		clock:  clock,
+		offset: 5,
+		state: map[string]json.RawMessage{
+			"k1": reg1,
+			"k2": reg2,
+		},
+	}
+
+	h := NewHub(Config{
+		NodeID:       "node-a",
+		RedisRoomLog: fake,
+		IdleRoomTTL:  -1,
+		Limits:       Limits{MaxDocEntries: 1},
+	})
+	if _, err := h.room("room"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait for loadRedisState() inside the room goroutine to finish.
+	h.Stats()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.offset != 5 || len(fake.state) != 2 || !bytes.Equal(fake.state["k1"], reg1) || !bytes.Equal(fake.state["k2"], reg2) {
+		t.Fatalf("shutdown altered failed-load redis state: offset=%d state=%v", fake.offset, fake.state)
 	}
 }

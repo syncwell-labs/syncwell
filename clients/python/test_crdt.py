@@ -1,11 +1,12 @@
 """Unit tests for Python CRDT engine: Clock and LWWMap."""
 
+import json
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from syncwell.crdt import Clock, LWWMap, register_after
+from syncwell.crdt import Clock, LWWMap, canonical_json, register_after
 
 
 class TestClock(unittest.TestCase):
@@ -69,6 +70,44 @@ class TestLWWMap(unittest.TestCase):
         # When counter and node match, delete wins over write
         del_reg = {"d": True, "t": {"c": 5, "n": "node-a"}}
         self.assertTrue(register_after(del_reg, r1))
+
+    def test_shared_tiebreak_conformance(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "tests" / "conformance" / "tiebreak_cases.json"
+        cases = json.loads(fixture.read_text(encoding="utf-8"))
+        for tc in cases:
+            with self.subTest(case=tc["name"]):
+                a = {"v": json.loads(tc["a"]["v"]), "t": tc["a"]["t"]}
+                if "canonA" in tc:
+                    self.assertEqual(canonical_json(a["v"]), tc["canonA"])
+                if "b" not in tc:
+                    continue
+                b = {"v": json.loads(tc["b"]["v"]), "t": tc["b"]["t"]}
+                if "canonB" in tc:
+                    self.assertEqual(canonical_json(b["v"]), tc["canonB"])
+
+                ab = LWWMap()
+                ab.merge_register("k", a)
+                ab.merge_register("k", b)
+
+                ba = LWWMap()
+                ba.merge_register("k", b)
+                ba.merge_register("k", a)
+
+                self.assertEqual(ab.get("k"), ba.get("k"))
+                self.assertEqual(ab.get("k"), tc["want"])
+
+    def test_nested_and_astral_tiebreak(self):
+        a = {"v": {"\U0001f600": -0.0, "nested": {"b": 1.0, "a": 0.000001}}, "t": {"c": 1, "n": "x"}}
+        b = {"v": {"\ufffd": 2}, "t": {"c": 1, "n": "x"}}
+        # In JCS, "nested" (0x006E) sorts before "\U0001f600" (UTF-16 0xD83D),
+        # and UTF-8 bytes of '{"nested"...' (0x6E) < '{""...' (0xEF).
+        self.assertEqual(
+            canonical_json(a["v"]),
+            '{"nested":{"a":0.000001,"b":1},"\U0001f600":0}',
+        )
+        self.assertEqual(canonical_json(10**21), "1e+21")
+        self.assertFalse(register_after(a, b))
+        self.assertTrue(register_after(b, a))
 
 
 if __name__ == "__main__":

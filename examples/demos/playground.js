@@ -24,16 +24,19 @@ class LocalMemoryStorage {
   clear() { this.items.clear(); }
 }
 
+const token = SyncwellDemo.consumeToken();
 const clientA = new Syncwell(serverUrl, room, {
   clientId: "client-a",
   storage: new LocalMemoryStorage(),
   delta: true,
+  token,
 });
 
 const clientB = new Syncwell(serverUrl, room, {
   clientId: "client-b",
   storage: new LocalMemoryStorage(),
   delta: true,
+  token,
 });
 
 const textA = new SequenceText(clientA, { prefix: "text:" });

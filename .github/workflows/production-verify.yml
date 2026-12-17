@@ -1,0 +1,109 @@
+name: Production verification (manual)
+
+# Runs the heavy checks not executed on every PR in ci.yml:
+#   1. 500-client / 100-room / 200-msg/s load test on ubuntu-latest
+#   2. 3-node Redis SIGKILL/re-home + relay rollback drill (make redis-drill)
+#
+# Note: Load numbers from a shared GitHub runner are indicative only and do not
+# prove production capacity on target hosting.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: "1.26.11"
+
+      - name: Record runner hardware
+        run: |
+          {
+            echo "CPU cores: $(nproc)"
+            lscpu || true
+            free -h || true
+          } | tee runner-hardware.txt
+
+      - name: Build server and load harness
+        run: make build loadtest-bin
+
+      - name: Run 500-client, 100-room, 200-msg/s load test
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./bin/syncwell -addr 127.0.0.1:8191 -secret "ci-loadtest-secret" -max-conns 1000 -ws-rate -1 > loadtest-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8191/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          ./bin/loadtest -url ws://127.0.0.1:8191/ws -clients 500 -rooms 100 \
+            -duration 60s -warmup 5s -interval 500ms -secret "ci-loadtest-secret" \
+            -server-pid "$server_pid" | tee loadtest-500.txt
+
+      - name: Upload load test artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: loadtest-500-${{ github.run_id }}
+          path: |
+            runner-hardware.txt
+            loadtest-500.txt
+            loadtest-server.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  redis-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: "1.26.11"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Configure Redis 7 durability
+        env:
+          REDIS_CONTAINER: ${{ job.services.redis.id }}
+        run: |
+          docker exec "$REDIS_CONTAINER" redis-cli CONFIG SET appendonly yes
+          docker exec "$REDIS_CONTAINER" redis-cli CONFIG SET appendfsync everysec
+
+      - name: Run 3-node Redis recovery drill
+        env:
+          SYNCWELL_REDIS_URL: redis://127.0.0.1:6379
+        run: make redis-drill
+
+      - name: Upload Redis drill artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: redis-drill-${{ github.run_id }}
+          path: |
+            dist/redis-drill
+            tmp/redis-drill
+          if-no-files-found: ignore
+          retention-days: 14

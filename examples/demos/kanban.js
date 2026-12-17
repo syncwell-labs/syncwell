@@ -31,7 +31,7 @@ const st = SyncwellDemo.status(statusEl);
 const myHue = SyncwellDemo.hueOf(protocolId);
 const peers = new Map();
 
-const token = new URLSearchParams(location.search).get("token") || undefined;
+const token = SyncwellDemo.consumeToken();
 const sw = new Syncwell(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`, roomId, {
   clientId: protocolId,
   persist: true,

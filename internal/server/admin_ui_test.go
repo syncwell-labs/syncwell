@@ -20,7 +20,7 @@ func TestAdminUIAndRoomEndpoints(t *testing.T) {
 	if ui.Code != http.StatusOK || !strings.Contains(ui.Body.String(), "Syncwell admin") {
 		t.Fatalf("admin UI not served: %d", ui.Code)
 	}
-	for _, needle := range []string{`id="filter"`, `id="auto-refresh"`, `id="state-dialog"`, `id="evict-dialog"`, `/admin/app.css`, `/admin/app.js`} {
+	for _, needle := range []string{`id="filter"`, `id="auto-refresh"`, `id="state-dialog"`, `id="evict-dialog"`, `/admin/app.css`, `/admin/app.js`, `rel="noopener noreferrer"`} {
 		if !strings.Contains(ui.Body.String(), needle) {
 			t.Fatalf("admin UI missing expected control %s", needle)
 		}
@@ -34,6 +34,9 @@ func TestAdminUIAndRoomEndpoints(t *testing.T) {
 	h.ServeAdminJS(js, httptest.NewRequest(http.MethodGet, "/admin/app.js", nil))
 	if js.Code != http.StatusOK || !strings.Contains(js.Header().Get("Content-Type"), "javascript") || !strings.Contains(js.Body.String(), "/admin/api/rooms") {
 		t.Fatalf("admin JS not served properly: %d %q", js.Code, js.Header().Get("Content-Type"))
+	}
+	if strings.Contains(js.Body.String(), "sessionStorage.setItem") || strings.Contains(js.Body.String(), "localStorage.setItem") {
+		t.Fatalf("admin JS must not persist admin token in Web Storage")
 	}
 
 	stateReq := httptest.NewRequest(http.MethodGet, "/admin/api/rooms/roomA/state", nil)

@@ -3,7 +3,9 @@
 package store
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,6 +28,52 @@ func TestAppendFailsOnWriteError(t *testing.T) {
 	// The store opens but write will fail on Append
 	// We can't easily test the Append without a valid store
 	t.Log("Write error test: read-only directory prevents writes")
+}
+
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestAppendRecoversAfterWriteError(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+
+	r1 := Record{Key: "k1", Reg: crdt.Register{Value: []byte(`"v1"`), TS: crdt.Timestamp{Counter: 1, Node: "n"}}}
+	if err := s.Append("room", r1); err != nil {
+		t.Fatalf("initial Append: %v", err)
+	}
+
+	// Inject a failing underlying writer on the cached bufio.Writer (simulates transient ENOSPC/EIO).
+	s.mu.Lock()
+	if f := s.files["room"]; f != nil {
+		_ = f.Close()
+		delete(s.files, "room")
+	}
+	s.bufs["room"] = bufio.NewWriterSize(failingWriter{err: errors.New("simulated ENOSPC")}, 16)
+	s.mu.Unlock()
+
+	r2 := Record{Key: "k2", Reg: crdt.Register{Value: []byte(`"v2"`), TS: crdt.Timestamp{Counter: 2, Node: "n"}}}
+	if err := s.Append("room", r2); err == nil {
+		t.Fatal("expected Append to fail during write error")
+	}
+
+	// Next append should recover cleanly without losing or corrupting k1.
+	r3 := Record{Key: "k3", Reg: crdt.Register{Value: []byte(`"v3"`), TS: crdt.Timestamp{Counter: 3, Node: "n"}}}
+	if err := s.Append("room", r3); err != nil {
+		t.Fatalf("recovery Append failed: %v", err)
+	}
+
+	loaded, err := s.Load("room")
+	if err != nil {
+		t.Fatalf("Load after recovery: %v", err)
+	}
+	if len(loaded) != 2 || string(loaded["k1"].Value) != `"v1"` || string(loaded["k3"].Value) != `"v3"` {
+		t.Fatalf("unexpected loaded state after recovery: %+v", loaded)
+	}
 }
 
 // TestAppendFailsOnFsyncError tests that Append returns error on fsync failure

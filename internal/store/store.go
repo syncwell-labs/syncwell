@@ -499,9 +499,11 @@ func (s *FileStore) Append(room string, rec Record) error {
 	}
 	line := append(b, '\n')
 	if _, err := w.Write(line); err != nil {
+		s.resetWriterLocked(room)
 		return err
 	}
 	if err := w.Flush(); err != nil {
+		s.resetWriterLocked(room)
 		return err
 	}
 	s.sizes[room] += int64(len(line))
@@ -518,6 +520,15 @@ func (s *FileStore) Append(room string, rec Record) error {
 	default:
 		s.dirty[room] = struct{}{}
 		return nil
+	}
+}
+
+func (s *FileStore) resetWriterLocked(room string) {
+	delete(s.bufs, room)
+	delete(s.dirty, room)
+	if f := s.files[room]; f != nil {
+		_ = f.Close()
+		delete(s.files, room)
 	}
 }
 

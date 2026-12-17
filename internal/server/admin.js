@@ -19,8 +19,14 @@ let lastNode = "";
 let autoTimer = null;
 let pendingEvictRoom = null;
 
-tokenEl.value = sessionStorage.getItem("syncwell-admin-token") || "";
-tokenEl.addEventListener("change", () => sessionStorage.setItem("syncwell-admin-token", tokenEl.value));
+try {
+  sessionStorage.removeItem("syncwell-admin-token");
+} catch {
+  /* ignore storage access errors */
+}
+window.addEventListener("pagehide", () => {
+  tokenEl.value = "";
+});
 
 function headers() {
   return tokenEl.value ? { Authorization: `Bearer ${tokenEl.value}` } : {};

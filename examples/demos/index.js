@@ -20,7 +20,7 @@ SyncwellDemo.welcome();
 SyncwellDemo.share(roomId);
 SyncwellDemo.nav();
 
-const token = new URLSearchParams(location.search).get("token") || undefined;
+const token = SyncwellDemo.consumeToken();
 const sw = new Syncwell(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`, roomId, {
   clientId: savedClientId,
   persist: true,
@@ -85,13 +85,5 @@ docEl.addEventListener("input", () => sw.set("doc", docEl.value));
 
 // Hydrate from persisted local state so a reopened offline tab is not empty.
 sw.ready.then(() => render(sw.live())).catch(() => {});
-
-// Scrub the one-time token from the address bar and history.
-if (token) {
-  const params = new URLSearchParams(location.search);
-  params.delete("token");
-  const qs = params.toString();
-  history.replaceState(null, "", qs ? `${location.pathname}?${qs}` : location.pathname);
-}
 
 sw.connect();
