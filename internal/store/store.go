@@ -371,7 +371,7 @@ func (s *FileStore) loadWithLimitsLocked(room string, limits LoadLimits) (map[st
 				return nil, fmt.Errorf("legacy room file %s cannot be safely attributed to room %q; re-import it manually", alt, room)
 			}
 			if !s.migrateLegacyV1 {
-				return nil, fmt.Errorf("legacy room file %s requires -migrate-legacy-v1 (SYNCWELL_MIGRATE_LEGACY_V1) after verifying that the id is unambiguous", alt, room)
+				return nil, fmt.Errorf("legacy room file %s requires -migrate-legacy-v1 (SYNCWELL_MIGRATE_LEGACY_V1) after verifying that the id is unambiguous", alt)
 			}
 			snap, found, err = s.loadPath(alt, limits)
 			if err != nil {
