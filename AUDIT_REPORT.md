@@ -148,9 +148,10 @@ None open (`AUD-01` and `AUD-02` fixed and unit-verified in Batch 1; full CI ver
 
 ## 8. Remaining Notes & Operator Release Steps
 
-1. **Release & Render Cutover:** Tag `v*` to publish the signed GHCR image via `.github/workflows/release.yml`, pin the `@sha256:` digest in `render.yaml` and `deploy/helm/syncwell/values.yaml`, and configure `SYNCWELL_ORIGINS` + persistent disk (`SYNCWELL_DATA`) in Render.
-2. **Target hosting capacity:** `production-verify.yml` proved 500 concurrent WS / 100 rooms / ~216.7 pub msg/s (1,083 fan-out msg/s) on a 4-vCPU GitHub runner; verify capacity on your actual Render/Docker plan if scaling beyond launch assumptions.
-3. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
+1. **Release Published (`v0.5.3`):** [GitHub Release v0.5.3](https://github.com/syncwell-labs/syncwell/releases/tag/v0.5.3) ([release.yml run 50070105817](https://github.com/syncwell-labs/syncwell/actions/runs/50070105817)), multi-arch Cosign-signed GHCR image pinned in `render.yaml` and `deploy/helm/syncwell/values.yaml` as `ghcr.io/syncwell-labs/syncwell:0.5.3@sha256:e6583e567ec99e77cc2da21687cdaaefa702beb426b22c0eef13d723b2990f20`.
+2. **Render Cutover:** Configure `SYNCWELL_ORIGINS` and attach a persistent disk (`SYNCWELL_DATA`) on a paid Render plan before going live.
+3. **Target hosting capacity:** `production-verify.yml` proved 500 concurrent WS / 100 rooms / ~216.7 pub msg/s (1,083 fan-out msg/s) on a 4-vCPU GitHub runner; verify capacity on your actual Render/Docker host if scaling beyond launch assumptions.
+4. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
 
 ---
 
