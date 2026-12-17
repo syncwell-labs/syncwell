@@ -348,7 +348,7 @@ func (s *FileStore) loadWithLimitsLocked(room string, limits LoadLimits) (map[st
 	// One-way migration from the base64 layout. That filename was injective,
 	// so it is safe to import automatically.
 	if alt := s.base64Path(room); alt != s.path(room) {
-		if _, statErr := os.Stat(alt); statErr == nil {
+		if _, statErr := s.statInDir(alt); statErr == nil {
 			snap, found, err = s.loadPath(alt, limits)
 			if err != nil {
 				return nil, err
@@ -366,7 +366,7 @@ func (s *FileStore) loadWithLimitsLocked(room string, limits LoadLimits) (map[st
 	// "a_b.log"). Importing it automatically can silently attach one room's
 	// history to another, so it is opt-in and still rejected for unsafe ids.
 	if alt := s.legacyPath(room); alt != s.path(room) {
-		if _, statErr := os.Stat(alt); statErr == nil {
+		if _, statErr := s.statInDir(alt); statErr == nil {
 			if legacyUnsafe.MatchString(room) {
 				return nil, fmt.Errorf("legacy room file %s cannot be safely attributed to room %q; re-import it manually", alt, room)
 			}
@@ -394,8 +394,26 @@ func (s *FileStore) rememberSize(room string) {
 	}
 }
 
+func (s *FileStore) statInDir(path string) (os.FileInfo, error) {
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.Stat(filepath.Base(path))
+}
+
+func (s *FileStore) openInDir(path string) (*os.File, error) {
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.Open(filepath.Base(path))
+}
+
 func (s *FileStore) loadPath(path string, limits LoadLimits) (map[string]crdt.Register, bool, error) {
-	f, err := os.Open(path)
+	f, err := s.openInDir(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]crdt.Register{}, false, nil

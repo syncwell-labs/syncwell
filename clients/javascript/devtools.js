@@ -229,11 +229,11 @@ export function mountDevTools(syncwell, options = {}) {
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; font-variant-numeric: tabular-nums;">
           <div style="background: #201c15; border: 1px solid rgba(236, 229, 213, 0.14); padding: 10px; border-radius: 4px;">
             <div style="color: #a09684; font-size: 10px;">Lamport Clock Counter</div>
-            <div style="font-size: 20px; font-weight: bold; color: #d9825e;">${syncwell.clock?.counter ?? "N/A"}</div>
+            <div style="font-size: 20px; font-weight: bold; color: #d9825e;">${escapeHtml(String(syncwell.clock?.counter ?? "N/A"))}</div>
           </div>
           <div style="background: #201c15; border: 1px solid rgba(236, 229, 213, 0.14); padding: 10px; border-radius: 4px;">
             <div style="color: #a09684; font-size: 10px;">Epoch</div>
-            <div style="font-size: 20px; font-weight: bold; color: #d3a556;">${syncwell.epoch ?? 1}</div>
+            <div style="font-size: 20px; font-weight: bold; color: #d3a556;">${escapeHtml(String(syncwell.epoch ?? 1))}</div>
           </div>
           <div style="background: #201c15; border: 1px solid rgba(236, 229, 213, 0.14); padding: 10px; border-radius: 4px;">
             <div style="color: #a09684; font-size: 10px;">Active Registers</div>
