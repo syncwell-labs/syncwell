@@ -36,7 +36,9 @@ cleanup() {
     kill "$REDIS_PID" 2>/dev/null || true
     wait "$REDIS_PID" 2>/dev/null || true
   fi
-  [ -n "$REDIS_DIR" ] && rm -rf "$REDIS_DIR"
+  if [ -n "$REDIS_DIR" ]; then
+    rm -rf "$REDIS_DIR"
+  fi
 }
 trap cleanup EXIT
 

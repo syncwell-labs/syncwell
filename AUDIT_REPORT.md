@@ -8,8 +8,8 @@
 
 ## 1. Executive Summary
 
-- **Verdict:** **NOT READY** (0 Critical, 0 High, 0 Medium, 0 Low open in code; `NOT READY` until CI runs `NOT VERIFIED` gates — 500-connection load test, `govulncheck`, live Redis/restore/browser E2E, `a11y` — and changes are released to GHCR for `render.yaml`)
-- **Score:** **100 / 100**
+- **Verdict:** **NOT READY** (0 open code findings `AUD-01..AUD-08`; **1 CI blocker**: `govulncheck` failed in `ci.yml` run `50062762172` with 5 Go `1.26.11` stdlib / `x/net` vulnerabilities fixed in `go1.26.12` / `x/net@v0.64.0`, plus `scripts/redis-recovery-drill.sh:39` cleanup exit-code bug in `production-verify.yml` run `50062798007`)
+- **Score:** **94 / 100** (deducted -6 for `govulncheck` failing on `go1.26.11` / `x/net@v0.60.0` in CI)
 
 ### Score Calculation
 Starting from 100 points:
@@ -47,8 +47,10 @@ Starting from 100 points:
 | JS dependency audit | `cd clients/javascript && npm audit --omit=dev` | `found 0 vulnerabilities` | PASS |
 | Python CRDT unit tests | `python3 -m unittest clients/python/test_crdt.py -v` | 5/5 passed | PASS |
 | Git secret/env history | `git log --all --stat -- "*.env" "*.env.*" "*.sql" "*.pem" "*.key"` | No committed `.env`, `.sql`, `.pem`, or `.key` files found | PASS |
-| Go vulnerability scan | `which govulncheck` | `govulncheck not installed` | NOT VERIFIED |
-| Live E2E / load / a11y | `make soak`, `make test-python`, `make restore-drill`, `make browser-e2e`, `make a11y` | Skipped per user request to avoid heavy CPU load | NOT VERIFIED |
+| Go vulnerability scan | CI `ci.yml` run `50062762172` (`govulncheck ./...`) | FAIL: 5 stdlib vulns in `go1.26.11` (`GO-2026-7052`, `GO-2026-7049`, `GO-2026-7039`, `GO-2026-7037`, etc., fixed in `go1.26.12` / `x/net@v0.64.0`) | FAIL |
+| Full CI suite (`make all`, `redis-e2e`, `test-python`, `browser-e2e`, `a11y`, `container-smoke`, `docs-build`) | CI `ci.yml` run `50062762172` | All passed except `Vulnerability scan` (`govulncheck`) | PASS |
+| Load test (500 conn, 100 rooms, 200+ msg/s) | CI `production-verify.yml` run `50062798007` (`ubuntu-latest`, 4 vCPU Intel Xeon Platinum 8573C, 15 GiB RAM) | `connected=500 failed=0`, `published=13000 received=65000`, `p99=5.969ms`, `throughput_msg_s=1083`, `rss_end=40.8MB` | PASS |
+| 3-node Redis recovery drill (`make redis-drill`) | CI `production-verify.yml` run `50062798007` | Drill passed (`RPO: 0 acknowledged writes lost`, `RTO: 15577 ms`, `relayRollbackConverged: true`); job exited 1 due to `scripts/redis-recovery-drill.sh:39` `cleanup()` when `REDIS_DIR=""` | PARTIAL |
 
 ---
 
@@ -144,13 +146,12 @@ None open (`AUD-01` and `AUD-02` fixed and unit-verified in Batch 1; full CI ver
 
 ---
 
-## 8. NOT VERIFIED List
+## 8. NOT VERIFIED / Open CI Items
 
-1. **500 concurrent WS / 100 rooms / 200 msg/s load target:** Not measured locally (skipped per user request to avoid heavy CPU load). *Needed:* Run `make loadtest-bin && ./bin/loadtest` or `make soak-quick` on target hardware.
-2. **Go dependency vulnerability scan (`govulncheck ./...`):** `govulncheck` binary is not installed locally. *Needed:* `go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...` (or rely on CI `golang/govulncheck-action`).
-3. **Live backup/restore CLI drill (`make restore-drill`):** Unit/fault tests pass, but live CLI drill was not run. *Needed:* `make restore-drill`.
-4. **Live Python E2E (`make test-python`), Browser E2E (`make browser-e2e`), A11y (`make a11y`), and Redis failover (`make redis-e2e` / `make redis-drill`):** Not run locally to avoid heavy CPU/browser/Redis overhead.
-5. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
+1. **Go `1.26.11` / `golang.org/x/net@v0.60.0` CVEs (`govulncheck` FAIL in `ci.yml` run `50062762172`):** Upgrade toolchain to `go1.26.12` and `golang.org/x/net@v0.64.0`.
+2. **`scripts/redis-recovery-drill.sh:39` cleanup exit code:** `[ -n "$REDIS_DIR" ] && rm -rf "$REDIS_DIR"` returns 1 on exit when `SYNCWELL_REDIS_URL` is set (`REDIS_DIR=""`).
+3. **Target hosting capacity:** `production-verify.yml` proved 500 concurrent WS / 100 rooms / 216.7 pub msg/s (1,083 fan-out msg/s) on a 4-vCPU / 15 GiB GitHub runner; target Render/Docker production hardware capacity remains to be verified on the actual host.
+4. **Files not read in full:** Individual test files (`*_test.go`), `website/guide/*.md`, `deploy/monitoring/grafana/syncwell-dashboard.json`, `examples/react/App.jsx`, and `examples/*/README.md`.
 
 ---
 
