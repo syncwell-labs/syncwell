@@ -55,7 +55,6 @@ jobs:
 
       - name: Redis three-process owner kill and re-home E2E
         env:
-          NODE_TLS_REJECT_UNAUTHORIZED: "0"
           SYNCWELL_REDIS_URL: redis://127.0.0.1:6379
         run: make redis-e2e
 
