@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0] - 2026-12-19
+
+### Breaking & behavior changes
+- **Query-string token gating (`-allow-query-token`):** Legacy `?token=` authentication on `/ws` is now rejected (`401 Unauthorized`) by default; pass `-allow-query-token` / `SYNCWELL_ALLOW_QUERY_TOKEN=true` to opt in for older clients, or use `Authorization: Bearer` / `Sec-WebSocket-Protocol: syncwell.token.<token>`.
+- **Fail-fast environment configuration:** Malformed non-empty `SYNCWELL_*` numeric, duration, and boolean environment variables now fail fast at startup with a clear error instead of logging a warning and falling back to defaults.
+- **RFC 9457 Problem Details:** HTTP error responses on `/route`, `/stats`, `/metrics`, `/admin/api/*`, `/cluster/*`, and rate-limit/allowlist rejections now return `application/problem+json` payloads (`type`, `title`, `status`, `detail`, `instance`).
+
+### Security, observability & API
+- **Pure JSON structured logging:** `LogEvent` and `AuditLogger.Record` now emit single-line JSON without leading Go `log.Print` timestamp prefixes and include an explicit UTC `RFC3339Nano` `"ts"` field.
+- **Kubernetes `/livez` & `RateLimit-*` headers:** Added `/livez` as an in-process liveness alias for `/healthz`, and added standard `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers on rate-limited endpoints.
+- **OpenAPI 3.1 contract:** Published [`docs/api/openapi.yaml`](docs/api/openapi.yaml) documenting all 14 HTTP endpoints, `ProblemDetails`, and `RateLimit-*` headers.
+- **Supply chain & CI hardening:** Added MIT `gitleaks` CLI secret scanning, `golangci-lint` v2 CI enforcement (`.golangci.yml`), PyPI OIDC Trusted Publishing, `lefthook.yml`, `.github/CODEOWNERS`, `SUPPORT.md`, `ACCESSIBILITY.md`, `<=14-day` security SLA in `SECURITY.md`, `.devcontainer/devcontainer.json`, and an optional Redis cluster profile in `docker-compose.yml`.
+
+### UI & accessibility
+- **WCAG 2.2 AA & CSS token consolidation:** Consolidated demo `:root` tokens and `.btn` primitives into `examples/demos/demo-common.css`, added `44x44px` coarse-pointer touch targets in `kanban.css`, replaced hardcoded `#fff` in `sequence.css`, and upgraded `tests/a11y/axe_a11y.py` to `wcag22aa`.
+
 ## v0.5.3
 
 ### Security, reliability & SDK fixes

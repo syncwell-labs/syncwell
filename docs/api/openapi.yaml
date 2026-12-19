@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Syncwell HTTP & Admin API
-  version: 0.5.3
+  version: 0.6.0
   description: |
     HTTP endpoints exposed by the Syncwell real-time collaboration engine for
     health probes, cluster routing, Prometheus metrics, room administration, and
