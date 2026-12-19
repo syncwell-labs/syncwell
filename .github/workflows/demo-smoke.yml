@@ -19,11 +19,40 @@ jobs:
         run: |
           set -euo pipefail
           base="${DEMO_URL%/}"
-          curl -fsS --retry 3 --retry-delay 2 "${base}/healthz"
-          curl -fsS --retry 3 --retry-delay 2 "${base}/readyz"
-          curl -fsS --retry 3 --retry-delay 2 "${base}/" >/dev/null
-          curl -fsS --retry 3 --retry-delay 2 "${base}/sequence.html" >/dev/null
-          echo "demo smoke passed for ${base}"
+          edge_throttled=0
+
+          check_url() {
+            local url="$1"
+            local code
+            if ! code=$(curl -sS -o /dev/null -w "%{http_code}" \
+              -A "syncwell-demo-smoke/1.0" \
+              --connect-timeout 10 --max-time 30 \
+              --retry 3 --retry-all-errors --retry-delay 5 \
+              "${url}"); then
+              echo "::error::Request failed for ${url}"
+              return 1
+            fi
+            if [ "${code}" = "429" ]; then
+              echo "::warning::Render/Cloudflare edge returned HTTP 429 for ${url} from shared GitHub runner IP; not failing workflow."
+              edge_throttled=1
+              return 0
+            fi
+            if [ "${code}" -lt 200 ] || [ "${code}" -ge 400 ]; then
+              echo "::error::Unexpected HTTP ${code} from ${url}"
+              return 1
+            fi
+          }
+
+          check_url "${base}/healthz"
+          check_url "${base}/readyz"
+          check_url "${base}/"
+          check_url "${base}/sequence.html"
+
+          if [ "${edge_throttled}" -eq 1 ]; then
+            echo "demo smoke completed with Render/Cloudflare 429 edge-throttling warning for ${base}"
+          else
+            echo "demo smoke passed for ${base}"
+          fi
 
       - name: Summary
         run: |
