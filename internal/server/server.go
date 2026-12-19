@@ -147,9 +147,9 @@ func (h *Hub) ServeMetrics(w http.ResponseWriter, req *http.Request) {
 	fmt.Fprintln(w, "# TYPE syncwell_clients_total gauge")
 	var clients, live, tombstones, lowWaterStuck uint64
 	for _, s := range stats {
-		clients += uint64(s.Clients)
-		live += uint64(s.Live)
-		tombstones += uint64(s.Tombstones)
+		clients += uint64(max(0, s.Clients))
+		live += uint64(max(0, s.Live))
+		tombstones += uint64(max(0, s.Tombstones))
 		if s.Clients > 0 && s.LowWater == 0 {
 			lowWaterStuck++
 		}

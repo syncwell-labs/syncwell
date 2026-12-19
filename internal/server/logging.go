@@ -12,12 +12,11 @@ import (
 var logWriteMu sync.Mutex
 
 func writeJSONLogLine(line []byte) {
-	buf := make([]byte, len(line)+1)
-	copy(buf, line)
-	buf[len(line)] = '\n'
+	out := append([]byte(nil), line...)
+	out = append(out, '\n')
 	logWriteMu.Lock()
 	defer logWriteMu.Unlock()
-	_, _ = log.Writer().Write(buf)
+	_, _ = log.Writer().Write(out)
 }
 
 // LogEvent writes a small structured JSON log line with an explicit UTC
