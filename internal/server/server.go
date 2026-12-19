@@ -963,7 +963,7 @@ func (c *Client) writePump(conn *websocket.Conn) {
 	defer func() {
 		c.releaseConnection()
 		ticker.Stop()
-		conn.Close()
+		_ = conn.Close()
 	}()
 	for {
 		select {
