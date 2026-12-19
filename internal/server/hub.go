@@ -730,7 +730,8 @@ func (r *Room) loop() {
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			LogEvent("room_panic", map[string]any{"room": r.logRoomID(), "panic": fmt.Sprint(p), "stack": string(debug.Stack())})
+			LogEvent("room_panic", map[string]any{"room": r.logRoomID(), "panic": fmt.Sprint(p)})
+			debug.PrintStack()
 			for cl := range r.clients {
 				r.removeClient(cl)
 			}
