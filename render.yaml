@@ -11,8 +11,8 @@ services:
     plan: free
     region: singapore
     image:
-      # Immutable @sha256: digest published by the v0.5.3 Release workflow.
-      url: ghcr.io/syncwell-labs/syncwell:0.5.3@sha256:e6583e567ec99e77cc2da21687cdaaefa702beb426b22c0eef13d723b2990f20
+      # Immutable @sha256: digest published by the v0.6.0 Release workflow.
+      url: ghcr.io/syncwell-labs/syncwell:0.6.0@sha256:572b58065a2dc45dcc9899927742dd84268175f61067b13b6cc8fce7ebb1e79d
     healthCheckPath: /healthz
     envVars:
       - key: SYNCWELL_SECRET
