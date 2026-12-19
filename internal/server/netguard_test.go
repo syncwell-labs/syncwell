@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestValidateEgressURLRejectsSSRFTargets(t *testing.T) {
@@ -127,7 +130,7 @@ func TestWebsocketTokenCarriers(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ws?room=r&token=query-token", nil)
 	req.Header.Set("Authorization", "Bearer bearer-token")
 	req.Header.Set("Sec-WebSocket-Protocol", "syncwell, syncwell.token.sub-token")
-	token, proto := websocketToken(req)
+	token, proto := websocketToken(req, false)
 	if token != "bearer-token" {
 		t.Fatalf("token = %q, want Authorization precedence", token)
 	}
@@ -137,16 +140,79 @@ func TestWebsocketTokenCarriers(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/ws?room=r", nil)
 	req.Header.Set("Sec-WebSocket-Protocol", "syncwell.token.sub-token")
-	token, proto = websocketToken(req)
+	token, proto = websocketToken(req, false)
 	if token != "sub-token" || proto != "syncwell.token.sub-token" {
 		t.Fatalf("subprotocol carrier = (%q,%q)", token, proto)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/ws?room=r&token=query-token", nil)
-	token, proto = websocketToken(req)
-	if token != "query-token" || proto != "" {
-		t.Fatalf("legacy query carrier = (%q,%q)", token, proto)
+	token, proto = websocketToken(req, false)
+	if token != "" || proto != "" {
+		t.Fatalf("query carrier with allowQuery=false = (%q,%q), want empty", token, proto)
 	}
+
+	token, proto = websocketToken(req, true)
+	if token != "query-token" || proto != "" {
+		t.Fatalf("legacy query carrier with allowQuery=true = (%q,%q)", token, proto)
+	}
+}
+
+func TestServeWSQueryTokenGating(t *testing.T) {
+	const secret = "query-gate-secret"
+	tok := SignAccessToken(secret, "roomA", time.Now().Add(time.Hour).Unix(), []string{CapRead}, "jti-q")
+
+	t.Run("default rejects query token", func(t *testing.T) {
+		h := NewHub(Config{Secret: secret})
+		req := httptest.NewRequest(http.MethodGet, "/ws?room=roomA&token="+tok, nil)
+		rr := httptest.NewRecorder()
+		h.ServeWS(rr, req)
+		if rr.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for query token when AllowQueryToken=false, got %d", rr.Code)
+		}
+		if got := h.tokenInQuery.Load(); got != 1 {
+			t.Fatalf("tokenInQuery = %d, want 1", got)
+		}
+	})
+
+	t.Run("default accepts subprotocol and bearer", func(t *testing.T) {
+		h := NewHub(Config{Secret: secret})
+		ts := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+		defer ts.Close()
+		wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?room=roomA"
+
+		dialer := websocket.Dialer{
+			HandshakeTimeout: 2 * time.Second,
+			Subprotocols:     []string{"syncwell.token." + tok},
+		}
+		conn, _, err := dialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("subprotocol dial failed: %v", err)
+		}
+		conn.Close()
+
+		hdr := http.Header{"Authorization": []string{"Bearer " + tok}}
+		conn2, _, err := (&websocket.Dialer{HandshakeTimeout: 2 * time.Second}).Dial(wsURL, hdr)
+		if err != nil {
+			t.Fatalf("bearer dial failed: %v", err)
+		}
+		conn2.Close()
+	})
+
+	t.Run("opt-in accepts query token and increments metric", func(t *testing.T) {
+		h := NewHub(Config{Secret: secret, AllowQueryToken: true})
+		ts := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+		defer ts.Close()
+		wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?room=roomA&token=" + tok
+
+		conn, _, err := (&websocket.Dialer{HandshakeTimeout: 2 * time.Second}).Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("query token dial with AllowQueryToken=true failed: %v", err)
+		}
+		conn.Close()
+		if got := h.tokenInQuery.Load(); got != 1 {
+			t.Fatalf("tokenInQuery = %d, want 1", got)
+		}
+	})
 }
 
 func TestOriginPolicyHelpers(t *testing.T) {

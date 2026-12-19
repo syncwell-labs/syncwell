@@ -20,6 +20,10 @@ Browser E2E additionally needs `firefox` and `geckodriver`.
 `make all` does not install npm packages or need network access. Run
 `make sdk-install` and `make docs-install` once when working on the SDK or docs.
 
+### Local Git Hooks (`lefthook install`)
+
+Install [Lefthook](https://github.com/evilmartians/lefthook) and run `lefthook install` once to enable the `pre-commit` checks defined in [`lefthook.yml`](lefthook.yml) (`gofmt`, `go vet ./...`, and `gitleaks protect --staged --redact` when `gitleaks` is installed).
+
 ## Project layout
 
 | path | what |

@@ -17,6 +17,7 @@ permissions:
 jobs:
   pypi:
     runs-on: ubuntu-latest
+    environment: pypi
     defaults:
       run:
         working-directory: clients/python
@@ -30,7 +31,7 @@ jobs:
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build setuptools wheel twine
+          python -m pip install build setuptools wheel
 
       - name: Run unit tests
         run: |
@@ -39,12 +40,8 @@ jobs:
       - name: Build sdist and wheel
         run: python -m build
 
-      - name: Check package distribution
-        run: python -m twine check dist/*
-
-      - name: Publish to PyPI
+      - name: Publish to PyPI (OIDC Trusted Publishing)
         if: startsWith(github.ref, 'refs/tags/python-v') || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: python -m twine upload dist/*
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: clients/python/dist

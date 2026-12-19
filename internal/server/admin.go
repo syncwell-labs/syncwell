@@ -48,18 +48,18 @@ type adminRoom struct {
 // ServeAdminRooms returns the live room list as JSON for the dashboard.
 func (h *Hub) ServeAdminRooms(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeProblem(w, req, http.StatusMethodNotAllowed, "Method Not Allowed", "expected GET")
 		return
 	}
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 	defer cancel()
 	stats, ok := h.StatsContext(ctx)
 	if !ok {
-		http.Error(w, "stats timeout", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "stats timeout")
 		return
 	}
 	rooms := make([]adminRoom, 0, len(stats))
@@ -80,17 +80,17 @@ func (h *Hub) ServeAdminRooms(w http.ResponseWriter, req *http.Request) {
 //	POST /admin/api/rooms/{room}/purge
 func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 	if !originOK(req.Header.Get("Origin"), h.cfg.Origins) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+		writeProblem(w, req, http.StatusForbidden, "Forbidden", "forbidden origin")
 		return
 	}
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	rest := strings.TrimPrefix(req.URL.Path, "/admin/api/rooms/")
 	idx := strings.LastIndex(rest, "/")
 	if idx <= 0 || idx == len(rest)-1 {
-		http.Error(w, "bad room action", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "bad room action")
 		return
 	}
 	room, action := rest[:idx], rest[idx+1:]
@@ -100,7 +100,7 @@ func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 		case "state", "live":
 			live, ok := h.LiveRoom(room)
 			if !ok {
-				http.Error(w, "room not found", http.StatusNotFound)
+				writeProblem(w, req, http.StatusNotFound, "Not Found", "room not found")
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -109,20 +109,20 @@ func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 		case "snapshot":
 			snap, ok := h.ExportRoom(room)
 			if !ok {
-				http.Error(w, "room not found", http.StatusNotFound)
+				writeProblem(w, req, http.StatusNotFound, "Not Found", "room not found")
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "room": room, "snapshot": snap})
 			return
 		default:
-			http.Error(w, "unknown action", http.StatusNotFound)
+			writeProblem(w, req, http.StatusNotFound, "Not Found", "unknown action")
 			return
 		}
 	}
 
 	if req.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeProblem(w, req, http.StatusMethodNotAllowed, "Method Not Allowed", "expected GET or POST")
 		return
 	}
 	var ok bool
@@ -136,7 +136,7 @@ func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 		if err != nil {
 			LogRequestEvent(req, "room_purge_error", map[string]any{"room": h.logRoomID(room), "error": err.Error()})
 			h.recordAudit(req, "room.purge", room, "error")
-			http.Error(w, "room purge failed", http.StatusConflict)
+			writeProblem(w, req, http.StatusConflict, "Conflict", "room purge failed")
 			return
 		}
 		h.recordAudit(req, "room.purge", room, "ok")
@@ -144,12 +144,12 @@ func (h *Hub) ServeAdminRoomAction(w http.ResponseWriter, req *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "room": room, "action": action})
 		return
 	default:
-		http.Error(w, "unknown action", http.StatusNotFound)
+		writeProblem(w, req, http.StatusNotFound, "Not Found", "unknown action")
 		return
 	}
 	if !ok {
 		h.recordAudit(req, "room."+action, room, "error")
-		http.Error(w, "room not found", http.StatusNotFound)
+		writeProblem(w, req, http.StatusNotFound, "Not Found", "room not found")
 		return
 	}
 	h.recordAudit(req, "room."+action, room, "ok")

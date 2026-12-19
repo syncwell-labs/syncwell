@@ -16,7 +16,8 @@ func TestServeWSRejectsRevokedJTI(t *testing.T) {
 		Secret:      secret,
 		RevokedJTIs: map[string]struct{}{jti: struct{}{}},
 	})
-	req := httptest.NewRequest(http.MethodGet, "/ws?room="+room+"&token="+tok, nil)
+	req := httptest.NewRequest(http.MethodGet, "/ws?room="+room, nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
 	rr := httptest.NewRecorder()
 
 	h.ServeWS(rr, req)

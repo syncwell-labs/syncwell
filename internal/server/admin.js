@@ -35,6 +35,21 @@ function headers() {
 function clearError() { errorEl.textContent = ""; }
 function showError(message) { errorEl.textContent = message; }
 
+async function readErrorMessage(res, fallback) {
+  try {
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/problem+json") || ct.includes("application/json")) {
+      const problem = await res.json();
+      if (problem && (problem.detail || problem.title)) {
+        return problem.detail || problem.title;
+      }
+    }
+  } catch {
+    /* fall back to status message */
+  }
+  return fallback;
+}
+
 function row(room) {
   const tr = document.createElement("tr");
   for (const value of [room.id, room.clients, room.live, room.tombstones, room.lowWater, room.owner || "—"]) {
@@ -107,7 +122,8 @@ async function refresh() {
       lastNode = "";
       summaryEl.textContent = "";
       roomsEl.innerHTML = "";
-      showError(res.status === 401 ? "Unauthorized: check the admin token." : `Request failed (${res.status}).`);
+      const fallback = res.status === 401 ? "Unauthorized: check the admin token." : `Request failed (${res.status}).`;
+      showError(await readErrorMessage(res, fallback));
       return;
     }
     const data = await res.json();
@@ -132,7 +148,7 @@ async function inspectState(room) {
       headers: headers(),
     });
     if (!res.ok) {
-      showError(`Load state failed (${res.status}).`);
+      showError(await readErrorMessage(res, `Load state failed (${res.status}).`));
       return;
     }
     const data = await res.json();
@@ -163,7 +179,7 @@ async function act(room, action) {
       headers: headers(),
     });
     if (!res.ok) {
-      showError(`${action} failed (${res.status}).`);
+      showError(await readErrorMessage(res, `${action} failed (${res.status}).`));
       return;
     }
   } catch (err) {

@@ -111,14 +111,14 @@ func (l Limits) withDefaults() Limits {
 // GC low-water mark).
 func (h *Hub) ServeStats(w http.ResponseWriter, req *http.Request) {
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 	defer cancel()
 	stats, ok := h.StatsContext(ctx)
 	if !ok {
-		http.Error(w, "stats timeout", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "stats timeout")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -129,14 +129,14 @@ func (h *Hub) ServeStats(w http.ResponseWriter, req *http.Request) {
 // set. It reuses the same admin-token protection as /stats.
 func (h *Hub) ServeMetrics(w http.ResponseWriter, req *http.Request) {
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 	defer cancel()
 	stats, ok := h.StatsContext(ctx)
 	if !ok {
-		http.Error(w, "stats timeout", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "stats timeout")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -147,9 +147,9 @@ func (h *Hub) ServeMetrics(w http.ResponseWriter, req *http.Request) {
 	fmt.Fprintln(w, "# TYPE syncwell_clients_total gauge")
 	var clients, live, tombstones, lowWaterStuck uint64
 	for _, s := range stats {
-		clients += uint64(s.Clients)
-		live += uint64(s.Live)
-		tombstones += uint64(s.Tombstones)
+		clients += uint64(max(0, s.Clients))
+		live += uint64(max(0, s.Live))
+		tombstones += uint64(max(0, s.Tombstones))
 		if s.Clients > 0 && s.LowWater == 0 {
 			lowWaterStuck++
 		}
@@ -296,41 +296,41 @@ func (h *Hub) ServeMetrics(w http.ResponseWriter, req *http.Request) {
 // delivers it to the matching local room, creating that room if necessary.
 func (h *Hub) ServeClusterEvent(w http.ResponseWriter, req *http.Request) {
 	if h.cfg.RedisRoomLog != nil {
-		http.NotFound(w, req)
+		writeProblem(w, req, http.StatusNotFound, "Not Found", "cluster relay is disabled in redis mode")
 		return
 	}
 	if !h.Ready() {
-		http.Error(w, "shutting down", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "shutting down")
 		return
 	}
 	if req.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeProblem(w, req, http.StatusMethodNotAllowed, "Method Not Allowed", "expected POST")
 		return
 	}
 	if !originOK(req.Header.Get("Origin"), h.cfg.Origins) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+		writeProblem(w, req, http.StatusForbidden, "Forbidden", "forbidden origin")
 		return
 	}
 	// Cluster events can inject writes/presence into any room, so a peer must
 	// authenticate like any other privileged caller.
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(req.Body, 1<<20))
 	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "failed to read request body")
 		return
 	}
 	defer req.Body.Close()
 	ev, err := UnmarshalClusterEvent(body)
 	if err != nil || ev.Room == "" || ev.Kind == "" || ev.From == "" {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "invalid cluster event payload")
 		return
 	}
 	if err := h.ingestClusterEvent(ev); err != nil {
 		LogRequestEvent(req, "cluster_ingest_error", map[string]any{"room": ev.Room, "kind": ev.Kind, "from": ev.From, "error": err.Error()})
-		http.Error(w, "cluster ingest unavailable", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "cluster ingest unavailable")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -342,7 +342,7 @@ func (h *Hub) ServeClusterEvent(w http.ResponseWriter, req *http.Request) {
 // the subsequent WebSocket handshake.
 func (h *Hub) ServeRoute(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeProblem(w, req, http.StatusMethodNotAllowed, "Method Not Allowed", "expected GET")
 		return
 	}
 	room := req.URL.Query().Get("room")
@@ -350,7 +350,7 @@ func (h *Hub) ServeRoute(w http.ResponseWriter, req *http.Request) {
 		room = "default"
 	}
 	if room == "*" || len(room) > h.cfg.Limits.MaxRoomIDBytes {
-		http.Error(w, "invalid room", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "invalid room")
 		return
 	}
 	owner := ""
@@ -361,7 +361,7 @@ func (h *Hub) ServeRoute(w http.ResponseWriter, req *http.Request) {
 		if err == nil {
 			owner = found
 		} else if !errors.Is(err, redis.Nil) {
-			http.Error(w, "room route unavailable", http.StatusServiceUnavailable)
+			writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room route unavailable")
 			return
 		}
 	}
@@ -376,7 +376,7 @@ func (h *Hub) ServeRoute(w http.ResponseWriter, req *http.Request) {
 		endpoint = h.cfg.NodeAdvertise[h.nodeID]
 	}
 	if endpoint == "" {
-		http.Error(w, "room owner is not advertised", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room owner is not advertised")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -390,61 +390,61 @@ func (h *Hub) ServeRoute(w http.ResponseWriter, req *http.Request) {
 // Oversized exchanges are marked for the caller's snapshot fallback.
 func (h *Hub) ServeClusterDigest(w http.ResponseWriter, req *http.Request) {
 	if h.cfg.RedisRoomLog != nil {
-		http.NotFound(w, req)
+		writeProblem(w, req, http.StatusNotFound, "Not Found", "cluster digest is disabled in redis mode")
 		return
 	}
 	if !h.Ready() {
-		http.Error(w, "shutting down", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "shutting down")
 		return
 	}
 	if req.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeProblem(w, req, http.StatusMethodNotAllowed, "Method Not Allowed", "expected POST")
 		return
 	}
 	if !originOK(req.Header.Get("Origin"), h.cfg.Origins) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+		writeProblem(w, req, http.StatusForbidden, "Forbidden", "forbidden origin")
 		return
 	}
 	if !h.adminAllowed(req) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeProblem(w, req, http.StatusUnauthorized, "Unauthorized", "missing or invalid admin token")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(req.Body, (1<<20)+1))
 	_ = req.Body.Close()
 	if err != nil || len(body) > 1<<20 {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "invalid request body")
 		return
 	}
 	var digestReq clusterDigestRequest
 	if err := json.Unmarshal(body, &digestReq); err != nil || digestReq.Room == "" || digestReq.From == "" || len(digestReq.Digest) != 64 {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "invalid cluster digest request")
 		return
 	}
 	if _, err := hex.DecodeString(digestReq.Digest); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		writeProblem(w, req, http.StatusBadRequest, "Bad Request", "invalid digest hex")
 		return
 	}
 	r, err := h.room(digestReq.Room)
 	if err != nil {
-		http.Error(w, "room unavailable", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room unavailable")
 		return
 	}
 	result := make(chan map[string]crdt.Register, 1)
 	select {
 	case r.cmds <- command{kind: "export", export: result}:
 	case <-r.done:
-		http.Error(w, "room closed", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room closed")
 		return
 	case <-req.Context().Done():
 		return
 	default:
-		http.Error(w, "room busy", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room busy")
 		return
 	}
 	select {
 	case local := <-result:
 		if local == nil {
-			http.Error(w, "room state unavailable", http.StatusServiceUnavailable)
+			writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room state unavailable")
 			return
 		}
 		page := digestPage(local, digestReq.Cursor)
@@ -463,7 +463,7 @@ func (h *Hub) ServeClusterDigest(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(response)
 	case <-r.done:
-		http.Error(w, "room closed", http.StatusServiceUnavailable)
+		writeProblem(w, req, http.StatusServiceUnavailable, "Service Unavailable", "room closed")
 	case <-req.Context().Done():
 	}
 }
@@ -582,10 +582,11 @@ func (h *Hub) adminAllowed(req *http.Request) bool {
 
 // websocketToken extracts a room token without requiring it in the query
 // string. Precedence: Authorization: Bearer, then Sec-WebSocket-Protocol
-// ("syncwell.token.<token>"), then the legacy ?token= parameter. The returned
-// protocol value is echoed in the handshake response so standards-compliant
-// clients (including browsers) see their offered protocol accepted.
-func websocketToken(req *http.Request) (token, protocol string) {
+// ("syncwell.token.<token>"), then the legacy ?token= parameter (only when
+// allowQuery is true). The returned protocol value is echoed in the handshake
+// response so standards-compliant clients (including browsers) see their
+// offered protocol accepted.
+func websocketToken(req *http.Request, allowQuery bool) (token, protocol string) {
 	if auth := req.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
 		token = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 	}
@@ -604,7 +605,7 @@ func websocketToken(req *http.Request) (token, protocol string) {
 			}
 		}
 	}
-	if token == "" {
+	if token == "" && allowQuery {
 		token = req.URL.Query().Get("token")
 	}
 	return strings.TrimSpace(token), selected
@@ -613,12 +614,17 @@ func websocketToken(req *http.Request) (token, protocol string) {
 // ServeWS upgrades an HTTP request to a websocket and attaches it to the room
 // named by ?room=ID (default "default").
 func (h *Hub) ServeWS(w http.ResponseWriter, req *http.Request) {
-	if req.URL.Query().Get("token") != "" {
+	hasQueryToken := req.URL.Query().Get("token") != ""
+	if hasQueryToken {
 		h.tokenInQuery.Add(1)
 		now := time.Now().UnixNano()
 		last := h.lastTokenQueryLog.Load()
 		if now-last >= int64(time.Minute) && h.lastTokenQueryLog.CompareAndSwap(last, now) {
-			LogRequestEvent(req, "ws_token_query_deprecated", map[string]any{"room": h.logRoomID(req.URL.Query().Get("room"))})
+			event := "ws_token_query_rejected"
+			if h.cfg.AllowQueryToken {
+				event = "ws_token_query_deprecated"
+			}
+			LogRequestEvent(req, event, map[string]any{"room": h.logRoomID(req.URL.Query().Get("room"))})
 		}
 	}
 	if !h.Ready() {
@@ -665,7 +671,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, req *http.Request) {
 	// Room token (when a secret or OIDC is configured). Open dev mode gets full caps.
 	// Authorization and the Sec-WebSocket-Protocol carrier avoid putting
 	// credentials in the URL, where proxies and access logs would capture them.
-	token, wsProtocol := websocketToken(req)
+	token, wsProtocol := websocketToken(req, h.cfg.AllowQueryToken)
+	if hasQueryToken && !h.cfg.AllowQueryToken && token == "" {
+		http.Error(w, "query-string tokens are disabled; use Authorization or Sec-WebSocket-Protocol", http.StatusUnauthorized)
+		return
+	}
 	var claims TokenClaims
 	if h.cfg.Secret != "" || h.cfg.OIDC != nil {
 		var ok bool
@@ -765,7 +775,7 @@ func (c *Client) readPump(conn *websocket.Conn) {
 	defer func() {
 		c.releaseConnection()
 		_ = enqueueRoomCommand(c.room, command{kind: "leave", client: c})
-		conn.Close()
+		_ = conn.Close()
 	}()
 	conn.SetReadLimit(int64(c.room.limits.MaxMessageBytes))
 	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -953,7 +963,7 @@ func (c *Client) writePump(conn *websocket.Conn) {
 	defer func() {
 		c.releaseConnection()
 		ticker.Stop()
-		conn.Close()
+		_ = conn.Close()
 	}()
 	for {
 		select {

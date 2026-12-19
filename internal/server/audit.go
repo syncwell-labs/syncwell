@@ -4,7 +4,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"sync"
@@ -50,6 +49,7 @@ func (l *AuditLogger) Record(event AuditEvent) error {
 		return errors.New("audit logger is nil")
 	}
 	fields := map[string]any{
+		"ts":         time.Now().UTC().Format(time.RFC3339Nano),
 		"level":      "audit",
 		"event":      "audit",
 		"action":     event.Action,
@@ -63,9 +63,9 @@ func (l *AuditLogger) Record(event AuditEvent) error {
 	if err != nil {
 		return err
 	}
+	writeJSONLogLine(data)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	log.Print(string(data))
 	if l.file == nil {
 		return nil
 	}

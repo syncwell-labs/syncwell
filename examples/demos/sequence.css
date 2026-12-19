@@ -1,37 +1,4 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f2eee6;
-  --panel: #fbf8f1;
-  --panel-muted: #e9e2d4;
-  --text: #1d1a15;
-  --muted: #6a6154;
-  --accent: #a03a22;
-  --accent-soft: rgba(160, 58, 34, 0.10);
-  --accent-contrast: #fbf8f1;
-  --border: rgba(29, 26, 21, 0.16);
-  --ok: #2f6a3d;
-  --warn: #8a5a10;
-  --err: #9b2c2c;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, "Times New Roman", serif;
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17140f;
-    --panel: #201c15;
-    --panel-muted: #2a241b;
-    --text: #ece5d5;
-    --muted: #a09684;
-    --accent: #d9825e;
-    --accent-soft: rgba(217, 130, 94, 0.14);
-    --accent-contrast: #17140f;
-    --border: rgba(236, 229, 213, 0.15);
-    --ok: #7fb88a;
-    --warn: #d3a556;
-    --err: #d97b7b;
-  }
-}
+/* Page-specific styles for sequence.html (shared tokens and .btn live in demo-common.css). */
 * { box-sizing: border-box; }
 ::placeholder { color: var(--muted); opacity: 0.75; }
 body {
@@ -132,7 +99,7 @@ textarea {
 .caret { position: absolute; width: 2px; border-radius: 2px; }
 .caret .label {
   position: absolute; left: -1px; top: -1.35em; padding: 1px 5px; border-radius: 3px;
-  font: 11px/1.4 var(--font-sans); color: #fff; white-space: nowrap;
+  font: 11px/1.4 var(--font-sans); color: var(--accent-contrast); white-space: nowrap;
 }
 #peers { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; min-height: 28px; align-items: center; }
 .peer::before {

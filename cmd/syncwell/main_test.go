@@ -72,34 +72,99 @@ func TestTLSMinVersionNegotiation(t *testing.T) {
 	}
 }
 
-func TestEnvFallbacks(t *testing.T) {
-	t.Setenv("TEST_INT", "7")
-	if got := envInt("TEST_INT", 1); got != 7 {
-		t.Errorf("envInt = %d, want 7", got)
+func TestEnvParsing(t *testing.T) {
+	// Unset / empty values fall back to defaults without error.
+	t.Setenv("TEST_EMPTY_INT", "")
+	if got, err := parseEnvInt("TEST_EMPTY_INT", 42); err != nil || got != 42 {
+		t.Errorf("parseEnvInt(empty) = (%d, %v), want (42, nil)", got, err)
 	}
-	t.Setenv("TEST_INT", "nope")
-	if got := envInt("TEST_INT", 1); got != 1 {
-		t.Errorf("envInt fallback = %d, want 1", got)
+	if got, err := parseEnvInt("TEST_UNSET_INT", 42); err != nil || got != 42 {
+		t.Errorf("parseEnvInt(unset) = (%d, %v), want (42, nil)", got, err)
+	}
+	t.Setenv("TEST_EMPTY_FLOAT", "")
+	if got, err := parseEnvFloat("TEST_EMPTY_FLOAT", 0.25); err != nil || got != 0.25 {
+		t.Errorf("parseEnvFloat(empty) = (%v, %v), want (0.25, nil)", got, err)
+	}
+	t.Setenv("TEST_EMPTY_DUR", "")
+	if got, err := parseEnvDuration("TEST_EMPTY_DUR", time.Second); err != nil || got != time.Second {
+		t.Errorf("parseEnvDuration(empty) = (%v, %v), want (1s, nil)", got, err)
+	}
+	t.Setenv("TEST_EMPTY_BOOL", "")
+	if got, err := parseEnvBool("TEST_EMPTY_BOOL", true); err != nil || !got {
+		t.Errorf("parseEnvBool(empty) = (%v, %v), want (true, nil)", got, err)
+	}
+
+	// Valid values parse cleanly.
+	t.Setenv("TEST_INT", "7")
+	if got, err := parseEnvInt("TEST_INT", 1); err != nil || got != 7 {
+		t.Errorf("parseEnvInt(valid) = (%d, %v), want (7, nil)", got, err)
 	}
 	t.Setenv("TEST_INT64", "9007199254740993")
-	if got := envInt64("TEST_INT64", 1); got != 9007199254740993 {
-		t.Errorf("envInt64 = %d", got)
+	if got, err := parseEnvInt64("TEST_INT64", 1); err != nil || got != 9007199254740993 {
+		t.Errorf("parseEnvInt64(valid) = (%d, %v)", got, err)
+	}
+	t.Setenv("TEST_FLOAT", "0.5")
+	if got, err := parseEnvFloat("TEST_FLOAT", 0.1); err != nil || got != 0.5 {
+		t.Errorf("parseEnvFloat(valid) = (%v, %v), want (0.5, nil)", got, err)
 	}
 	t.Setenv("TEST_DUR", "250ms")
-	if got := envDuration("TEST_DUR", time.Second); got != 250*time.Millisecond {
-		t.Errorf("envDuration = %v", got)
-	}
-	t.Setenv("TEST_DUR", "bad")
-	if got := envDuration("TEST_DUR", time.Second); got != time.Second {
-		t.Errorf("envDuration fallback = %v", got)
+	if got, err := parseEnvDuration("TEST_DUR", time.Second); err != nil || got != 250*time.Millisecond {
+		t.Errorf("parseEnvDuration(valid) = (%v, %v)", got, err)
 	}
 	t.Setenv("TEST_BOOL", "true")
-	if !envBool("TEST_BOOL", false) {
-		t.Error("envBool should be true")
+	if got, err := parseEnvBool("TEST_BOOL", false); err != nil || !got {
+		t.Errorf("parseEnvBool(valid) = (%v, %v), want (true, nil)", got, err)
 	}
-	t.Setenv("TEST_BOOL", "bad")
-	if envBool("TEST_BOOL", false) {
-		t.Error("envBool should fall back to false")
+
+	// Malformed non-empty values fail fast with clear error naming var and value.
+	t.Setenv("TEST_BAD_INT", "abc")
+	if _, err := parseEnvInt("TEST_BAD_INT", 1); err == nil || !strings.Contains(err.Error(), "TEST_BAD_INT") || !strings.Contains(err.Error(), "abc") {
+		t.Errorf("parseEnvInt(malformed) err = %v, want error naming TEST_BAD_INT and abc", err)
+	}
+	t.Setenv("TEST_BAD_INT64", "xyz")
+	if _, err := parseEnvInt64("TEST_BAD_INT64", 1); err == nil || !strings.Contains(err.Error(), "TEST_BAD_INT64") {
+		t.Errorf("parseEnvInt64(malformed) err = %v, want error naming TEST_BAD_INT64", err)
+	}
+	t.Setenv("TEST_BAD_FLOAT", "nan_nope")
+	if _, err := parseEnvFloat("TEST_BAD_FLOAT", 0.1); err == nil || !strings.Contains(err.Error(), "TEST_BAD_FLOAT") {
+		t.Errorf("parseEnvFloat(malformed) err = %v, want error naming TEST_BAD_FLOAT", err)
+	}
+	t.Setenv("TEST_BAD_DUR", "bad")
+	if _, err := parseEnvDuration("TEST_BAD_DUR", time.Second); err == nil || !strings.Contains(err.Error(), "TEST_BAD_DUR") {
+		t.Errorf("parseEnvDuration(malformed) err = %v, want error naming TEST_BAD_DUR", err)
+	}
+	t.Setenv("TEST_BAD_BOOL", "fales")
+	if _, err := parseEnvBool("TEST_BAD_BOOL", false); err == nil || !strings.Contains(err.Error(), "TEST_BAD_BOOL") || !strings.Contains(err.Error(), "fales") {
+		t.Errorf("parseEnvBool(malformed) err = %v, want error naming TEST_BAD_BOOL and fales", err)
+	}
+
+	var loader envLoader
+	_ = loader.Int("TEST_BAD_INT", 1)
+	_ = loader.Bool("TEST_BAD_BOOL", false)
+	if err := loader.Err(); err == nil || !strings.Contains(err.Error(), "TEST_BAD_INT") || !strings.Contains(err.Error(), "TEST_BAD_BOOL") {
+		t.Errorf("envLoader.Err() = %v, want both TEST_BAD_INT and TEST_BAD_BOOL", err)
+	}
+}
+
+func TestHealthzAndLivezAlias(t *testing.T) {
+	hub := server.NewHub(server.Config{})
+	mux := http.NewServeMux()
+	registerHealthRoutes(mux, hub)
+
+	get := func(path string) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		return rr.Code, rr.Body.String()
+	}
+
+	hCode, hBody := get("/healthz")
+	lCode, lBody := get("/livez")
+	if hCode != http.StatusOK || hBody != "ok" {
+		t.Fatalf("/healthz = (%d, %q), want (200, \"ok\")", hCode, hBody)
+	}
+	if lCode != hCode || lBody != hBody {
+		t.Fatalf("/livez = (%d, %q), want (%d, %q)", lCode, lBody, hCode, hBody)
 	}
 }
 func TestTLSMinParser(t *testing.T) {

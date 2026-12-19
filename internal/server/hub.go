@@ -1323,6 +1323,7 @@ type Config struct {
 	Secret               string        // "" = auth disabled (open) unless OIDC is set
 	PreviousSecrets      []string      // old room-token secrets accepted during rotation
 	OIDC                 *OIDCVerifier // external JWT verifier; nil = disabled
+	AllowQueryToken      bool          // accept legacy ?token= query parameter on /ws
 	AdminToken           string        // "" = operational endpoints open
 	RevokedJTIs          map[string]struct{}
 	AdminRatePerMinute   int           // <=0 = default 120; <0 disables limiting

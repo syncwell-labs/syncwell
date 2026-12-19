@@ -493,9 +493,12 @@ func TestServeWS_KeyLevelRBACEnforcement(t *testing.T) {
 	defer ts.Close()
 
 	token := SignAccessTokenWithKeys(secret, "rbac-room", "user-1", time.Now().Add(time.Hour).Unix(), []string{CapRead, CapWrite}, []string{"allowed:*"}, "jti-rbac")
-	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?room=rbac-room&token=" + token
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?room=rbac-room"
 
-	dialer := websocket.Dialer{HandshakeTimeout: 2 * time.Second}
+	dialer := websocket.Dialer{
+		HandshakeTimeout: 2 * time.Second,
+		Subprotocols:     []string{"syncwell.token." + token},
+	}
 	conn, _, err := dialer.Dial(wsURL, nil)
 	if err != nil {
 		t.Fatalf("dial error: %v", err)

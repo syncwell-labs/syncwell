@@ -32,10 +32,14 @@ async function main() {
       a.set(`tmp-${i}`, i);
       a.delete(`tmp-${i}`);
     }
-    // Let the op stream drain and maintenance passes run.
-    await sleep(800);
-
-    const s = await stats("gc");
+    // Let the op stream, periodic ack, and maintenance passes run.
+    let s = null;
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      await sleep(200);
+      s = await stats("gc");
+      if (s && s.tombstones <= 5 && s.lowWater > 0) break;
+    }
     console.log("room stats after churn:", JSON.stringify(s));
 
     assert.ok(s, "room stats present");

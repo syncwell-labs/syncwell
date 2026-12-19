@@ -19,8 +19,13 @@ Please include:
 - reproduction steps or a proof-of-concept,
 - any suggested fix or mitigation.
 
-You can expect an acknowledgement within a few days. Once a fix is available we
-will publish an advisory and credit the reporter unless you ask to stay anonymous.
+## Response SLA
+
+- **Acknowledgement:** within **48 hours** of receiving a private report.
+- **Initial triage & severity assessment:** within **7 days**.
+- **Remediation plan or fix target:** within **14 days** (`<= 14 days`).
+
+Once a fix is available we will publish an advisory and credit the reporter unless you ask to stay anonymous.
 
 ## Scope
 

@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -118,7 +119,7 @@ var flagGroups = []struct {
 	names []string
 }{
 	{"Core / server", []string{"addr", "data", "origins", "require-origins", "allow-any-origin", "insecure", "require-auth", "static", "sdk", "version"}},
-	{"Auth & room tokens", []string{"secret", "secret-previous", "admin-token", "revoked-jtis", "oidc-issuer", "oidc-audience", "oidc-jwks", "oidc-room-claim", "oidc-caps-claim", "oidc-refresh"}},
+	{"Auth & room tokens", []string{"secret", "secret-previous", "admin-token", "revoked-jtis", "allow-query-token", "oidc-issuer", "oidc-audience", "oidc-jwks", "oidc-room-claim", "oidc-caps-claim", "oidc-refresh"}},
 	{"Rate limits & network trust", []string{"admin-rate", "admin-burst", "admin-max-failures", "admin-lockout", "admin-allowlist", "ws-rate", "cluster-rate", "cluster-allowlist", "trust-proxy", "proxy-hops"}},
 	{"Capacity limits", []string{"max-conns", "max-clients", "max-rooms", "idle-room-ttl", "max-message-bytes", "max-room-id-bytes", "max-key-bytes", "max-node-bytes", "max-value-bytes", "max-presence-bytes", "max-state-entries", "max-messages-per-second", "max-doc-entries", "max-doc-bytes", "max-send-bytes", "compact"}},
 	{"Durability & backup", []string{"fsync", "fsync-interval", "max-log-bytes", "migrate-legacy-v1", "backup", "restore", "verify-backup", "backup-recipient", "restore-identity", "backup-plaintext"}},
@@ -236,14 +237,15 @@ func defaultSuffix(def string) string {
 
 func main() {
 	flag.Usage = usage
+	var env envLoader
 	addr := flag.String("addr", envOr("SYNCWELL_ADDR", ":"+envOr("PORT", "8080")), "listen address")
 	static := flag.String("static", envOr("SYNCWELL_STATIC", "examples/demos"), "directory of static files to serve at / (skipped if missing)")
 	sdk := flag.String("sdk", envOr("SYNCWELL_SDK", "clients/javascript"), "directory of the client SDK to serve at /sdk/ (skipped if missing)")
 	data := flag.String("data", envOr("SYNCWELL_DATA", ""), "data directory for persistence (empty = in-memory)")
 	fsyncMode := flag.String("fsync", envOr("SYNCWELL_FSYNC", "batch"), "durability: os (fastest), batch (default), every (power-loss safe)")
-	fsyncInterval := flag.Duration("fsync-interval", envDuration("SYNCWELL_FSYNC_INTERVAL", 5*time.Millisecond), "batch fsync interval")
-	maxLogBytes := flag.Int64("max-log-bytes", envInt64("SYNCWELL_MAX_LOG_BYTES", 64<<20), "compact a room log once it reaches this many bytes (0 = unlimited)")
-	migrateLegacyV1 := flag.Bool("migrate-legacy-v1", envBool("SYNCWELL_MIGRATE_LEGACY_V1", false), "import the ambiguous v1 sanitized room-file layout after verifying it is safe")
+	fsyncInterval := flag.Duration("fsync-interval", env.Duration("SYNCWELL_FSYNC_INTERVAL", 5*time.Millisecond), "batch fsync interval")
+	maxLogBytes := flag.Int64("max-log-bytes", env.Int64("SYNCWELL_MAX_LOG_BYTES", 64<<20), "compact a room log once it reaches this many bytes (0 = unlimited)")
+	migrateLegacyV1 := flag.Bool("migrate-legacy-v1", env.Bool("SYNCWELL_MIGRATE_LEGACY_V1", false), "import the ambiguous v1 sanitized room-file layout after verifying it is safe")
 	backupDir := flag.String("backup", "", "copy -data into this directory with a checksummed manifest and exit")
 	restoreDir := flag.String("restore", "", "verify this backup directory and restore it into -data, then exit")
 	verifyBackupDir := flag.String("verify-backup", "", "verify a backup directory and exit")
@@ -251,54 +253,55 @@ func main() {
 	flag.Var(&backupRecipientValues, "backup-recipient", "age recipient public key; repeat for additional recipients")
 	restoreIdentity := flag.String("restore-identity", "", "age identity file used to verify or restore encrypted backups")
 	backupPlaintext := flag.Bool("backup-plaintext", false, "write an unencrypted backup (migration only)")
-	compact := flag.Int("compact", envInt("SYNCWELL_COMPACT", 256), "winning writes between maintenance passes (tombstone GC + compaction)")
+	compact := flag.Int("compact", env.Int("SYNCWELL_COMPACT", 256), "winning writes between maintenance passes (tombstone GC + compaction)")
 	secret := flag.String("secret", envOr("SYNCWELL_SECRET", ""), "HMAC secret for room tokens (empty on a public bind = generated once)")
 	secretPrevious := flag.String("secret-previous", envOr("SYNCWELL_SECRET_PREVIOUS", ""), "comma-separated old secrets still accepted for token verification (rotation)")
+	allowQueryToken := flag.Bool("allow-query-token", env.Bool("SYNCWELL_ALLOW_QUERY_TOKEN", false), "accept legacy ?token= query parameter on /ws (deprecated; leaks tokens in logs)")
 	adminToken := flag.String("admin-token", envOr("SYNCWELL_ADMIN_TOKEN", ""), "bearer token for operational endpoints like /stats (empty on a public bind = generated once)")
 	oidcIssuer := flag.String("oidc-issuer", envOr("SYNCWELL_OIDC_ISSUER", ""), "OIDC issuer URL; enables external JWT room/admin auth")
 	oidcAudience := flag.String("oidc-audience", envOr("SYNCWELL_OIDC_AUDIENCE", ""), "required aud claim when set")
 	oidcJWKS := flag.String("oidc-jwks", envOr("SYNCWELL_OIDC_JWKS", ""), "JWKS URL (empty = discover from the issuer)")
 	oidcRoomClaim := flag.String("oidc-room-claim", envOr("SYNCWELL_OIDC_ROOM_CLAIM", "syncwell_room"), "JWT claim holding the allowed room (or *)")
 	oidcCapsClaim := flag.String("oidc-caps-claim", envOr("SYNCWELL_OIDC_CAPS_CLAIM", "syncwell_caps"), "JWT claim holding space/comma-separated capabilities")
-	oidcRefresh := flag.Duration("oidc-refresh", envDuration("SYNCWELL_OIDC_REFRESH", 15*time.Minute), "how often to refresh JWKS signing keys")
+	oidcRefresh := flag.Duration("oidc-refresh", env.Duration("SYNCWELL_OIDC_REFRESH", 15*time.Minute), "how often to refresh JWKS signing keys")
 	otelEndpoint := flag.String("otel-endpoint", envOr("SYNCWELL_OTEL_ENDPOINT", ""), "OTLP/HTTP trace endpoint (e.g. http://localhost:4318); empty = tracing disabled")
-	otelInsecure := flag.Bool("otel-insecure", envBool("SYNCWELL_OTEL_INSECURE", false), "send OTLP over plaintext (implied by an http:// endpoint)")
+	otelInsecure := flag.Bool("otel-insecure", env.Bool("SYNCWELL_OTEL_INSECURE", false), "send OTLP over plaintext (implied by an http:// endpoint)")
 	otelHeaders := flag.String("otel-headers", envOr("SYNCWELL_OTEL_HEADERS", ""), "comma-separated key=value headers for the OTLP exporter")
-	otelSample := flag.Float64("otel-sample-rate", envFloat("SYNCWELL_OTEL_SAMPLE_RATE", 0.1), "fraction of traces to sample (0..1)")
+	otelSample := flag.Float64("otel-sample-rate", env.Float("SYNCWELL_OTEL_SAMPLE_RATE", 0.1), "fraction of traces to sample (0..1)")
 	otelService := flag.String("otel-service-name", envOr("SYNCWELL_OTEL_SERVICE_NAME", "syncwell"), "service.name resource attribute")
-	insecure := flag.Bool("insecure", envBool("SYNCWELL_INSECURE", false), "allow a public bind without generating credentials (loudly unsafe)")
-	requireAuth := flag.Bool("require-auth", envBool("SYNCWELL_REQUIRE_AUTH", false), "refuse to start without room auth (-secret/SYNCWELL_SECRET or OIDC)")
+	insecure := flag.Bool("insecure", env.Bool("SYNCWELL_INSECURE", false), "allow a public bind without generating credentials (loudly unsafe)")
+	requireAuth := flag.Bool("require-auth", env.Bool("SYNCWELL_REQUIRE_AUTH", false), "refuse to start without room auth (-secret/SYNCWELL_SECRET or OIDC)")
 	origins := flag.String("origins", envOr("SYNCWELL_ORIGINS", ""), "comma-separated allowed Origins (scheme://host, exact match)")
-	requireOrigins := flag.Bool("require-origins", envBool("SYNCWELL_REQUIRE_ORIGINS", false), "reject websocket upgrades without a configured, matching Origin (implied on public non-insecure binds)")
-	allowAnyOrigin := flag.Bool("allow-any-origin", envBool("SYNCWELL_ALLOW_ANY_ORIGIN", false), "explicitly allow any browser Origin (unsafe for cookie-based auth; non-browser clients usually omit Origin)")
-	adminRate := flag.Int("admin-rate", envInt("SYNCWELL_ADMIN_RATE", 0), "max admin requests/min per IP (0 = default 120, negative = unlimited)")
-	wsRate := flag.Int("ws-rate", envInt("SYNCWELL_WS_RATE", 0), "max websocket upgrade attempts/min per IP (0 = default 300, negative = unlimited)")
-	adminBurst := flag.Int("admin-burst", envInt("SYNCWELL_ADMIN_BURST", 0), "admin burst per IP (0 = default 30)")
-	adminMaxFailures := flag.Int("admin-max-failures", envInt("SYNCWELL_ADMIN_MAX_FAILURES", 0), "admin auth failures before lockout (0 = default 10)")
-	adminLockout := flag.Duration("admin-lockout", envDuration("SYNCWELL_ADMIN_LOCKOUT", 0), "lockout after repeated admin auth failures (0 = default 5m)")
+	requireOrigins := flag.Bool("require-origins", env.Bool("SYNCWELL_REQUIRE_ORIGINS", false), "reject websocket upgrades without a configured, matching Origin (implied on public non-insecure binds)")
+	allowAnyOrigin := flag.Bool("allow-any-origin", env.Bool("SYNCWELL_ALLOW_ANY_ORIGIN", false), "explicitly allow any browser Origin (unsafe for cookie-based auth; non-browser clients usually omit Origin)")
+	adminRate := flag.Int("admin-rate", env.Int("SYNCWELL_ADMIN_RATE", 0), "max admin requests/min per IP (0 = default 120, negative = unlimited)")
+	wsRate := flag.Int("ws-rate", env.Int("SYNCWELL_WS_RATE", 0), "max websocket upgrade attempts/min per IP (0 = default 300, negative = unlimited)")
+	adminBurst := flag.Int("admin-burst", env.Int("SYNCWELL_ADMIN_BURST", 0), "admin burst per IP (0 = default 30)")
+	adminMaxFailures := flag.Int("admin-max-failures", env.Int("SYNCWELL_ADMIN_MAX_FAILURES", 0), "admin auth failures before lockout (0 = default 10)")
+	adminLockout := flag.Duration("admin-lockout", env.Duration("SYNCWELL_ADMIN_LOCKOUT", 0), "lockout after repeated admin auth failures (0 = default 5m)")
 	adminAllowlist := flag.String("admin-allowlist", envOr("SYNCWELL_ADMIN_ALLOWLIST", ""), "comma-separated CIDRs allowed to reach /stats and /metrics (empty = any)")
-	clusterRate := flag.Int("cluster-rate", envInt("SYNCWELL_CLUSTER_RATE", 0), "max cluster relay requests/min per IP (0 = default 6000, negative = unlimited)")
+	clusterRate := flag.Int("cluster-rate", env.Int("SYNCWELL_CLUSTER_RATE", 0), "max cluster relay requests/min per IP (0 = default 6000, negative = unlimited)")
 	clusterAllowlist := flag.String("cluster-allowlist", envOr("SYNCWELL_CLUSTER_ALLOWLIST", ""), "comma-separated CIDRs allowed to reach /cluster/event (empty = any)")
-	trustProxy := flag.Bool("trust-proxy", envBool("SYNCWELL_TRUST_PROXY", false), "use X-Forwarded-For for rate limits (only behind a trusted proxy)")
-	proxyHops := flag.Int("proxy-hops", envInt("SYNCWELL_PROXY_HOPS", 1), "number of trusted proxies in front of us; X-Forwarded-For is parsed right-to-left by this count")
-	maxClients := flag.Int("max-clients", envInt("SYNCWELL_MAX_CLIENTS", server.DefaultMaxClients), "max clients per room (0 = unlimited, negative = default 256)")
-	maxConns := flag.Int64("max-conns", envInt64("SYNCWELL_MAX_CONNS", server.DefaultMaxConns), "max concurrent WebSocket connections per process (0 = unlimited, negative = default 4096)")
-	maxRooms := flag.Int("max-rooms", envInt("SYNCWELL_MAX_ROOMS", server.DefaultMaxRooms), "max live rooms before new rooms are refused (0 = unlimited, negative = default 10000)")
-	idleRoomTTL := flag.Duration("idle-room-ttl", envDuration("SYNCWELL_IDLE_ROOM_TTL", 0), "evict empty rooms after this idle period (0 = default 60s, negative = disabled)")
-	retention := flag.Duration("retention", envDuration("SYNCWELL_RETENTION", 0), "purge rooms older than this duration (0 = disabled)")
-	retentionDryRun := flag.Bool("retention-dry-run", envBool("SYNCWELL_RETENTION_DRY_RUN", false), "log retention candidates without deleting them")
-	shutdownTimeout := flag.Duration("shutdown-timeout", envDuration("SYNCWELL_SHUTDOWN_TIMEOUT", 30*time.Second), "maximum graceful shutdown and room flush time")
-	maxMessageBytes := flag.Int("max-message-bytes", envInt("SYNCWELL_MAX_MESSAGE_BYTES", 0), "max websocket message bytes (0 = default)")
-	maxRoomIDBytes := flag.Int("max-room-id-bytes", envInt("SYNCWELL_MAX_ROOM_ID_BYTES", 0), "max room id bytes (0 = default)")
-	maxKeyBytes := flag.Int("max-key-bytes", envInt("SYNCWELL_MAX_KEY_BYTES", 0), "max document key bytes (0 = default)")
-	maxNodeBytes := flag.Int("max-node-bytes", envInt("SYNCWELL_MAX_NODE_BYTES", 0), "max client node id bytes (0 = default)")
-	maxValueBytes := flag.Int("max-value-bytes", envInt("SYNCWELL_MAX_VALUE_BYTES", 0), "max register JSON value bytes (0 = default)")
-	maxPresenceBytes := flag.Int("max-presence-bytes", envInt("SYNCWELL_MAX_PRESENCE_BYTES", 0), "max presence JSON bytes (0 = default)")
-	maxStateEntries := flag.Int("max-state-entries", envInt("SYNCWELL_MAX_STATE_ENTRIES", 0), "max registers accepted in one merge frame (0 = default)")
-	maxMessagesPerSecond := flag.Int("max-messages-per-second", envInt("SYNCWELL_MAX_MESSAGES_PER_SECOND", 0), "max websocket messages per client per second (0 = default)")
-	maxDocEntries := flag.Int("max-doc-entries", envInt("SYNCWELL_MAX_DOC_ENTRIES", 0), "max registers (including tombstones) per room (0 = default 100000)")
-	maxDocBytes := flag.Int64("max-doc-bytes", envInt64("SYNCWELL_MAX_DOC_BYTES", 0), "approx max in-memory document bytes per room (0 = default 16 MiB)")
-	maxSendBytes := flag.Int64("max-send-bytes", envInt64("SYNCWELL_MAX_SEND_BYTES", 0), "max queued outbound bytes per client (0 = default 4 MiB)")
+	trustProxy := flag.Bool("trust-proxy", env.Bool("SYNCWELL_TRUST_PROXY", false), "use X-Forwarded-For for rate limits (only behind a trusted proxy)")
+	proxyHops := flag.Int("proxy-hops", env.Int("SYNCWELL_PROXY_HOPS", 1), "number of trusted proxies in front of us; X-Forwarded-For is parsed right-to-left by this count")
+	maxClients := flag.Int("max-clients", env.Int("SYNCWELL_MAX_CLIENTS", server.DefaultMaxClients), "max clients per room (0 = unlimited, negative = default 256)")
+	maxConns := flag.Int64("max-conns", env.Int64("SYNCWELL_MAX_CONNS", server.DefaultMaxConns), "max concurrent WebSocket connections per process (0 = unlimited, negative = default 4096)")
+	maxRooms := flag.Int("max-rooms", env.Int("SYNCWELL_MAX_ROOMS", server.DefaultMaxRooms), "max live rooms before new rooms are refused (0 = unlimited, negative = default 10000)")
+	idleRoomTTL := flag.Duration("idle-room-ttl", env.Duration("SYNCWELL_IDLE_ROOM_TTL", 0), "evict empty rooms after this idle period (0 = default 60s, negative = disabled)")
+	retention := flag.Duration("retention", env.Duration("SYNCWELL_RETENTION", 0), "purge rooms older than this duration (0 = disabled)")
+	retentionDryRun := flag.Bool("retention-dry-run", env.Bool("SYNCWELL_RETENTION_DRY_RUN", false), "log retention candidates without deleting them")
+	shutdownTimeout := flag.Duration("shutdown-timeout", env.Duration("SYNCWELL_SHUTDOWN_TIMEOUT", 30*time.Second), "maximum graceful shutdown and room flush time")
+	maxMessageBytes := flag.Int("max-message-bytes", env.Int("SYNCWELL_MAX_MESSAGE_BYTES", 0), "max websocket message bytes (0 = default)")
+	maxRoomIDBytes := flag.Int("max-room-id-bytes", env.Int("SYNCWELL_MAX_ROOM_ID_BYTES", 0), "max room id bytes (0 = default)")
+	maxKeyBytes := flag.Int("max-key-bytes", env.Int("SYNCWELL_MAX_KEY_BYTES", 0), "max document key bytes (0 = default)")
+	maxNodeBytes := flag.Int("max-node-bytes", env.Int("SYNCWELL_MAX_NODE_BYTES", 0), "max client node id bytes (0 = default)")
+	maxValueBytes := flag.Int("max-value-bytes", env.Int("SYNCWELL_MAX_VALUE_BYTES", 0), "max register JSON value bytes (0 = default)")
+	maxPresenceBytes := flag.Int("max-presence-bytes", env.Int("SYNCWELL_MAX_PRESENCE_BYTES", 0), "max presence JSON bytes (0 = default)")
+	maxStateEntries := flag.Int("max-state-entries", env.Int("SYNCWELL_MAX_STATE_ENTRIES", 0), "max registers accepted in one merge frame (0 = default)")
+	maxMessagesPerSecond := flag.Int("max-messages-per-second", env.Int("SYNCWELL_MAX_MESSAGES_PER_SECOND", 0), "max websocket messages per client per second (0 = default)")
+	maxDocEntries := flag.Int("max-doc-entries", env.Int("SYNCWELL_MAX_DOC_ENTRIES", 0), "max registers (including tombstones) per room (0 = default 100000)")
+	maxDocBytes := flag.Int64("max-doc-bytes", env.Int64("SYNCWELL_MAX_DOC_BYTES", 0), "approx max in-memory document bytes per room (0 = default 16 MiB)")
+	maxSendBytes := flag.Int64("max-send-bytes", env.Int64("SYNCWELL_MAX_SEND_BYTES", 0), "max queued outbound bytes per client (0 = default 4 MiB)")
 	nodeID := flag.String("node-id", envOr("SYNCWELL_NODE_ID", ""), "unique node id (required when clustering)")
 	clusterMode := flag.String("cluster-mode", envOr("SYNCWELL_CLUSTER_MODE", "relay"), "cluster transport mode: relay (default) or redis")
 	redisURL := flag.String("redis-url", envOr("SYNCWELL_REDIS_URL", ""), "Redis URL for -cluster-mode=redis (use rediss:// outside local development; never logged)")
@@ -307,13 +310,13 @@ func main() {
 	nodePeers := flag.String("node-peers", envOr("SYNCWELL_NODE_PEERS", ""), "comma-separated peer node ids for room placement")
 	clusterPeers := flag.String("cluster-peers", envOr("SYNCWELL_CLUSTER_PEERS", ""), "comma-separated peer base URLs (absolute https; http requires -cluster-insecure)")
 	clusterPath := flag.String("cluster-path", envOr("SYNCWELL_CLUSTER_PATH", "/cluster/event"), "HTTP path for cluster event posts")
-	clusterInsecure := flag.Bool("cluster-insecure", envBool("SYNCWELL_CLUSTER_INSECURE", false), "allow plaintext http cluster peers on a trusted private network (admin tokens cross the wire)")
-	antiEntropy := flag.Duration("anti-entropy", envDuration("SYNCWELL_ANTI_ENTROPY", 30*time.Second), "how often to push full room state to peers (0 = disabled)")
+	clusterInsecure := flag.Bool("cluster-insecure", env.Bool("SYNCWELL_CLUSTER_INSECURE", false), "allow plaintext http cluster peers on a trusted private network (admin tokens cross the wire)")
+	antiEntropy := flag.Duration("anti-entropy", env.Duration("SYNCWELL_ANTI_ENTROPY", 30*time.Second), "how often to push full room state to peers (0 = disabled)")
 	webhookURLs := flag.String("webhook-urls", envOr("SYNCWELL_WEBHOOK_URLS", ""), "comma-separated HTTP endpoints for room milestone webhooks")
 	webhookSecret := flag.String("webhook-secret", envOr("SYNCWELL_WEBHOOK_SECRET", ""), "HMAC-SHA256 secret used to sign webhook bodies")
-	webhookTimeout := flag.Duration("webhook-timeout", envDuration("SYNCWELL_WEBHOOK_TIMEOUT", 5*time.Second), "webhook delivery timeout")
-	webhookQueue := flag.Int("webhook-queue", envInt("SYNCWELL_WEBHOOK_QUEUE", 0), "webhook queue size (0 = default 256)")
-	webhookAllowPrivate := flag.Bool("webhook-allow-private", envBool("SYNCWELL_WEBHOOK_ALLOW_PRIVATE", false), "allow webhook destinations in private/loopback ranges (SSRF risk; trusted local receivers only)")
+	webhookTimeout := flag.Duration("webhook-timeout", env.Duration("SYNCWELL_WEBHOOK_TIMEOUT", 5*time.Second), "webhook delivery timeout")
+	webhookQueue := flag.Int("webhook-queue", env.Int("SYNCWELL_WEBHOOK_QUEUE", 0), "webhook queue size (0 = default 256)")
+	webhookAllowPrivate := flag.Bool("webhook-allow-private", env.Bool("SYNCWELL_WEBHOOK_ALLOW_PRIVATE", false), "allow webhook destinations in private/loopback ranges (SSRF risk; trusted local receivers only)")
 	auditLogPath := flag.String("audit-log", envOr("SYNCWELL_AUDIT_LOG", ""), "append privileged audit events to this mode-0600 file (stderr is always used)")
 	tlsCert := flag.String("tls-cert", envOr("SYNCWELL_TLS_CERT", ""), "TLS certificate file (requires -tls-key)")
 	tlsKey := flag.String("tls-key", envOr("SYNCWELL_TLS_KEY", ""), "TLS private key file (requires -tls-cert)")
@@ -328,6 +331,10 @@ func main() {
 	revokedJTIs := flag.String("revoked-jtis", envOr("SYNCWELL_REVOKED_JTIS", ""), "comma-separated revoked token JTIs")
 	ttl := flag.Duration("ttl", 24*time.Hour, "token lifetime for -mint")
 	flag.Parse()
+
+	if err := env.Err(); err != nil {
+		log.Fatalf("invalid environment configuration: %v", err)
+	}
 
 	if *showVersion {
 		fmt.Println(version.String())
@@ -580,6 +587,7 @@ func main() {
 		CompactEvery:         *compact,
 		Secret:               *secret,
 		PreviousSecrets:      splitList(*secretPrevious),
+		AllowQueryToken:      *allowQueryToken,
 		AdminToken:           *adminToken,
 		RevokedJTIs:          revoked,
 		Origins:              allowedOrigins,
@@ -745,10 +753,7 @@ func main() {
 	mux.Handle("/admin/app.js", hub.AdminHandler(server.BodyLimit(hub.ServeAdminJS, 1<<20)))
 	mux.Handle("/admin/api/rooms", hub.AdminHandler(server.BodyLimit(hub.ServeAdminRooms, 1<<20)))
 	mux.Handle("/admin/api/rooms/", hub.AdminHandler(server.BodyLimit(hub.ServeAdminRoomAction, 1<<20)))
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("ok"))
-	})
-	mux.HandleFunc("/readyz", hub.ServeReady)
+	registerHealthRoutes(mux, hub)
 	// Demo helper: list non-loopback IPv4 addresses so the share UI can offer
 	// phone-friendly URLs when the page was opened via localhost.
 	mux.HandleFunc("/demo/lan", func(w http.ResponseWriter, _ *http.Request) {
@@ -958,6 +963,59 @@ func configureRedisOptions(rawURL string) (*redis.Options, error) {
 	return options, nil
 }
 
+func registerHealthRoutes(mux *http.ServeMux, hub *server.Hub) {
+	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}
+	mux.HandleFunc("/healthz", healthHandler)
+	mux.HandleFunc("/livez", healthHandler)
+	mux.HandleFunc("/readyz", hub.ServeReady)
+}
+
+type envLoader struct {
+	errs []error
+}
+
+func (l *envLoader) record(err error) {
+	if err != nil {
+		l.errs = append(l.errs, err)
+	}
+}
+
+func (l *envLoader) Err() error {
+	return errors.Join(l.errs...)
+}
+
+func (l *envLoader) Float(key string, def float64) float64 {
+	v, err := parseEnvFloat(key, def)
+	l.record(err)
+	return v
+}
+
+func (l *envLoader) Int(key string, def int) int {
+	v, err := parseEnvInt(key, def)
+	l.record(err)
+	return v
+}
+
+func (l *envLoader) Int64(key string, def int64) int64 {
+	v, err := parseEnvInt64(key, def)
+	l.record(err)
+	return v
+}
+
+func (l *envLoader) Duration(key string, def time.Duration) time.Duration {
+	v, err := parseEnvDuration(key, def)
+	l.record(err)
+	return v
+}
+
+func (l *envLoader) Bool(key string, def bool) bool {
+	v, err := parseEnvBool(key, def)
+	l.record(err)
+	return v
+}
+
 func envOr(key, def string) string {
 	noteEnv(key)
 	if v := os.Getenv(key); v != "" {
@@ -966,60 +1024,56 @@ func envOr(key, def string) string {
 	return def
 }
 
-func envFloat(key string, def float64) float64 {
+func parseEnvFloat(key string, def float64) (float64, error) {
 	noteEnv(key)
 	raw := os.Getenv(key)
 	if raw == "" {
-		return def
+		return def, nil
 	}
 	v, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
-		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "number"})
-		return def
+		return 0, fmt.Errorf("invalid %s=%q: expected number", key, raw)
 	}
-	return v
+	return v, nil
 }
 
-func envInt(key string, def int) int {
+func parseEnvInt(key string, def int) (int, error) {
 	noteEnv(key)
 	raw := os.Getenv(key)
 	if raw == "" {
-		return def
+		return def, nil
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil {
-		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "integer"})
-		return def
+		return 0, fmt.Errorf("invalid %s=%q: expected integer", key, raw)
 	}
-	return v
+	return v, nil
 }
 
-func envInt64(key string, def int64) int64 {
+func parseEnvInt64(key string, def int64) (int64, error) {
 	noteEnv(key)
 	raw := os.Getenv(key)
 	if raw == "" {
-		return def
+		return def, nil
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "int64"})
-		return def
+		return 0, fmt.Errorf("invalid %s=%q: expected int64", key, raw)
 	}
-	return v
+	return v, nil
 }
 
-func envDuration(key string, def time.Duration) time.Duration {
+func parseEnvDuration(key string, def time.Duration) (time.Duration, error) {
 	noteEnv(key)
 	raw := os.Getenv(key)
 	if raw == "" {
-		return def
+		return def, nil
 	}
 	v, err := time.ParseDuration(raw)
 	if err != nil {
-		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def.String(), "expected": "duration"})
-		return def
+		return 0, fmt.Errorf("invalid %s=%q: expected duration", key, raw)
 	}
-	return v
+	return v, nil
 }
 
 func splitList(s string) []string {
@@ -1032,18 +1086,17 @@ func splitList(s string) []string {
 	return out
 }
 
-func envBool(key string, def bool) bool {
+func parseEnvBool(key string, def bool) (bool, error) {
 	noteEnv(key)
 	raw := os.Getenv(key)
 	if raw == "" {
-		return def
+		return def, nil
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		server.LogEvent("env_parse_warning", map[string]any{"key": key, "raw": raw, "default": def, "expected": "boolean"})
-		return def
+		return false, fmt.Errorf("invalid %s=%q: expected boolean", key, raw)
 	}
-	return v
+	return v, nil
 }
 
 // publicBind reports whether addr accepts connections from outside this host.

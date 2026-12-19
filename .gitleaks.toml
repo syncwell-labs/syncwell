@@ -1,0 +1,9 @@
+title = "Syncwell Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "RFC 6455 Section 1.3 example Sec-WebSocket-Key test nonce"
+paths = ['''internal/server/middleware_test\.go$''']
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']

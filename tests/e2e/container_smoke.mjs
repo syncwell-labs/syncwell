@@ -31,8 +31,8 @@ function run(cmd, args, opts = {}) {
 
 
 async function websocketSmoke(token) {
-  const url = `ws://localhost:${PORT}/ws?room=container-smoke&token=${encodeURIComponent(token)}`;
-  const ws = new WebSocket(url);
+  const url = `ws://localhost:${PORT}/ws?room=container-smoke`;
+  const ws = new WebSocket(url, [`syncwell.token.${token}`]);
   const first = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("websocket timed out")), 5000);
     ws.onmessage = (event) => {

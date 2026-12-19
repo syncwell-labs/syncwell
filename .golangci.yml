@@ -1,0 +1,49 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - gosec
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    staticcheck:
+      checks:
+        - all
+        - -QF*
+        - -SA1019
+        - -ST1000
+        - -ST1012
+  exclusions:
+    generated: lax
+    presets:
+      - common-false-positives
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - errcheck
+          - gosec
+          - ineffassign
+      - path: _test\.go
+        text: "SA4000:|SA4006:"
+      - path: cmd/loadtest/
+        linters:
+          - gosec
+      - path: internal/store/backup_crypto\.go
+        text: "G104:|G302:"
+      - path: internal/store/store\.go
+        text: "G104:"
+      - path: internal/server/bus\.go
+        text: "S1033:"
+      - linters:
+          - unused
+        text: "normalizeCaps|setPeerUp|currentDigest|splitCSV"

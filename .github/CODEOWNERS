@@ -1,0 +1,9 @@
+# Code Owners
+# Maintainer review for core engine, persistence, SDKs, deployment, and CI.
+
+/internal/crdt/   @Nil-Vaghani
+/internal/server/ @Nil-Vaghani
+/internal/store/  @Nil-Vaghani
+/clients/         @Nil-Vaghani
+/deploy/          @Nil-Vaghani
+/.github/         @Nil-Vaghani
