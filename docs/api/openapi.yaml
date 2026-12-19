@@ -1,0 +1,472 @@
+openapi: 3.1.0
+info:
+  title: Syncwell HTTP & Admin API
+  version: 0.5.3
+  description: |
+    HTTP endpoints exposed by the Syncwell real-time collaboration engine for
+    health probes, cluster routing, Prometheus metrics, room administration, and
+    node-to-node relay replication.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Static admin token (SYNCWELL_ADMIN_TOKEN) or OIDC/HMAC admin-scoped token.
+
+  headers:
+    RateLimit-Limit:
+      description: Maximum requests per minute configured for this endpoint.
+      schema:
+        type: integer
+    RateLimit-Remaining:
+      description: Remaining burst tokens available for the caller IP.
+      schema:
+        type: integer
+    RateLimit-Reset:
+      description: Seconds until the token bucket refills or lockout expires.
+      schema:
+        type: integer
+    Retry-After:
+      description: Seconds to wait before retrying a rate-limited request.
+      schema:
+        type: integer
+
+  schemas:
+    ProblemDetails:
+      type: object
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Unauthorized
+        status:
+          type: integer
+          example: 401
+        detail:
+          type: string
+          example: missing or invalid admin token
+        instance:
+          type: string
+          example: /stats
+
+    RoomStats:
+      type: object
+      properties:
+        clients:
+          type: integer
+        live:
+          type: integer
+        tombstones:
+          type: integer
+        lowWater:
+          type: integer
+        owner:
+          type: string
+
+    RouteResponse:
+      type: object
+      required:
+        - node
+        - url
+      properties:
+        node:
+          type: string
+        url:
+          type: string
+          format: uri
+
+    AdminActionResponse:
+      type: object
+      required:
+        - ok
+        - room
+        - action
+      properties:
+        ok:
+          type: boolean
+        room:
+          type: string
+        action:
+          type: string
+
+  responses:
+    ProblemResponse:
+      description: RFC 9457 Problem Details error response.
+      headers:
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    RateLimitedResponse:
+      description: Too Many Requests
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+paths:
+  /healthz:
+    get:
+      summary: In-process liveness probe
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+
+  /livez:
+    get:
+      summary: Kubernetes liveness probe alias for /healthz
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+
+  /readyz:
+    get:
+      summary: Readiness probe (checks shutdown state and Redis connectivity when configured)
+      responses:
+        "200":
+          description: Ready to accept traffic
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+        "503":
+          description: Shutting down or Redis unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /route:
+    get:
+      summary: Discover the advertised WebSocket endpoint for a room
+      parameters:
+        - name: room
+          in: query
+          required: false
+          schema:
+            type: string
+            default: default
+      responses:
+        "200":
+          description: Current room owner and WebSocket URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteResponse"
+        "400":
+          $ref: "#/components/responses/ProblemResponse"
+        "405":
+          $ref: "#/components/responses/ProblemResponse"
+        "503":
+          $ref: "#/components/responses/ProblemResponse"
+
+  /stats:
+    get:
+      summary: Per-room live statistics
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Map of room ID to RoomStats
+          headers:
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: "#/components/schemas/RoomStats"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+        "503":
+          $ref: "#/components/responses/ProblemResponse"
+
+  /metrics:
+    get:
+      summary: Prometheus text exposition metrics
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Prometheus metrics snapshot
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+        "503":
+          $ref: "#/components/responses/ProblemResponse"
+
+  /admin/api/rooms:
+    get:
+      summary: List live rooms on this node
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Live rooms list and node ID
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  node:
+                    type: string
+                  rooms:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RoomStats"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /admin/api/rooms/{room}/state:
+    get:
+      summary: Inspect live non-tombstone document state for a room
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Live room state
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /admin/api/rooms/{room}/snapshot:
+    get:
+      summary: Export full CRDT register snapshot (including tombstones) for a room
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full room CRDT snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /admin/api/rooms/{room}/resnapshot:
+    post:
+      summary: Trigger snapshot compaction for a room
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resnapshot completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminActionResponse"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /admin/api/rooms/{room}/evict:
+    post:
+      summary: Evict a room from memory and disconnect active clients
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Room evicted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminActionResponse"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /admin/api/rooms/{room}/purge:
+    post:
+      summary: Purge a room from memory and durable storage
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Room purged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminActionResponse"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "409":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+
+  /cluster/event:
+    post:
+      summary: Ingest a peer-relayed cluster event (relay mode only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Event accepted
+        "400":
+          $ref: "#/components/responses/ProblemResponse"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+        "503":
+          $ref: "#/components/responses/ProblemResponse"
+
+  /cluster/digest:
+    post:
+      summary: Exchange bounded per-register digests for anti-entropy reconciliation (relay mode only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Digest comparison response
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/ProblemResponse"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "403":
+          $ref: "#/components/responses/ProblemResponse"
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedResponse"
+        "503":
+          $ref: "#/components/responses/ProblemResponse"

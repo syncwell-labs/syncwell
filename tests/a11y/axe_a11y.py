@@ -29,7 +29,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
 AXE_SRC = (REPO / "tests" / "vendor" / "axe.min.js").read_text()
-TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]
+TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 DEMO_PORT = int(os.environ.get("AXE_DEMO_PORT", "18401"))
 SITE_PORT = int(os.environ.get("AXE_SITE_PORT", "18402"))

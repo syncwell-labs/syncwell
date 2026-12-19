@@ -1,37 +1,4 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f2eee6;
-  --panel: #fbf8f1;
-  --panel-muted: #e9e2d4;
-  --text: #1d1a15;
-  --muted: #6a6154;
-  --accent: #a03a22;
-  --accent-soft: rgba(160, 58, 34, 0.10);
-  --accent-contrast: #fbf8f1;
-  --border: rgba(29, 26, 21, 0.16);
-  --ok: #2f6a3d;
-  --warn: #8a5a10;
-  --err: #9b2c2c;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, "Times New Roman", serif;
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17140f;
-    --panel: #201c15;
-    --panel-muted: #2a241b;
-    --text: #ece5d5;
-    --muted: #a09684;
-    --accent: #d9825e;
-    --accent-soft: rgba(217, 130, 94, 0.14);
-    --accent-contrast: #17140f;
-    --border: rgba(236, 229, 213, 0.15);
-    --ok: #7fb88a;
-    --warn: #d3a556;
-    --err: #d97b7b;
-  }
-}
+/* Page-specific styles for index.html (shared tokens and .btn live in demo-common.css). */
 * { box-sizing: border-box; }
 ::placeholder { color: var(--muted); opacity: 0.75; }
 body {
@@ -78,32 +45,6 @@ main {
   font-size: clamp(30px, 4vw, 40px);
   line-height: 1.08;
   letter-spacing: -0.012em;
-}
-.btn {
-  padding: 7px 14px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    color 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-.btn.primary {
-  background: var(--text);
-  color: var(--bg);
-  border-color: var(--text);
-  font-weight: 550;
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn:hover { border-color: var(--accent); color: var(--accent); }
-  .btn.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 }
 .sub {
   color: var(--muted);
