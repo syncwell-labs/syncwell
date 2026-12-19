@@ -775,7 +775,7 @@ func (c *Client) readPump(conn *websocket.Conn) {
 	defer func() {
 		c.releaseConnection()
 		_ = enqueueRoomCommand(c.room, command{kind: "leave", client: c})
-		conn.Close()
+		_ = conn.Close()
 	}()
 	conn.SetReadLimit(int64(c.room.limits.MaxMessageBytes))
 	_ = conn.SetReadDeadline(time.Now().Add(pongWait))

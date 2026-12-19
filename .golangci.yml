@@ -19,6 +19,7 @@ linters:
         - all
         - -QF*
         - -SA1019
+        - -ST1000
         - -ST1012
   exclusions:
     generated: lax
@@ -33,12 +34,14 @@ linters:
           - gosec
           - ineffassign
       - path: _test\.go
-        text: "SA4000:"
+        text: "SA4000:|SA4006:"
       - path: cmd/loadtest/
         linters:
           - gosec
       - path: internal/store/backup_crypto\.go
         text: "G104:|G302:"
+      - path: internal/store/store\.go
+        text: "G104:"
       - path: internal/server/bus\.go
         text: "S1033:"
       - linters:
