@@ -2,8 +2,8 @@ apiVersion: v2
 name: syncwell
 description: Enterprise-grade real-time collaboration engine based on conflict-free replicated data types (CRDTs).
 type: application
-version: 0.5.3
-appVersion: "0.5.3"
+version: 0.6.0
+appVersion: "0.6.0"
 keywords:
   - crdt
   - realtime
