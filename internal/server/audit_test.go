@@ -41,8 +41,16 @@ func TestAuditLoggerWritesMode0600StructuredEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var logBuf bytes.Buffer
+	prevLog := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(prevLog)
+
 	if err := logger.Record(AuditEvent{Action: "room.purge", Actor: "admin-token", IP: "192.0.2.8", Room: "room-a", Result: "ok", RequestID: "request-1234"}); err != nil {
 		t.Fatal(err)
+	}
+	if logLine := strings.TrimSpace(logBuf.String()); !strings.HasPrefix(logLine, "{") || !json.Valid([]byte(logLine)) {
+		t.Fatalf("audit stderr log line is not pure JSON: %q", logLine)
 	}
 	if err := logger.Close(); err != nil {
 		t.Fatal(err)
@@ -57,6 +65,10 @@ func TestAuditLoggerWritesMode0600StructuredEvent(t *testing.T) {
 	events := readAuditLines(t, path)
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1", len(events))
+	}
+	tsRaw, ok := events[0]["ts"].(string)
+	if !ok || !strings.HasSuffix(tsRaw, "Z") {
+		t.Fatalf("audit event missing UTC ts field: %+v", events[0])
 	}
 	for key, want := range map[string]string{
 		"level": "audit", "event": "audit", "action": "room.purge", "actor": "admin-token",

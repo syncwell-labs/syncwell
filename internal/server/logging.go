@@ -2,24 +2,42 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
+	"sync"
+	"time"
 )
 
-// LogEvent writes a small structured JSON log line. The goal is to make the
-// operational events in this server easy to scrape and grep without requiring a
-// full logging stack.
+var logWriteMu sync.Mutex
+
+func writeJSONLogLine(line []byte) {
+	buf := make([]byte, len(line)+1)
+	copy(buf, line)
+	buf[len(line)] = '\n'
+	logWriteMu.Lock()
+	defer logWriteMu.Unlock()
+	_, _ = log.Writer().Write(buf)
+}
+
+// LogEvent writes a small structured JSON log line with an explicit UTC
+// RFC3339Nano timestamp. The goal is to make the operational events in this
+// server easy to scrape and grep without requiring a full logging stack.
 func LogEvent(event string, fields map[string]any) {
-	payload := map[string]any{"event": event}
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	payload := map[string]any{
+		"ts":    ts,
+		"event": event,
+	}
 	for k, v := range fields {
 		payload[k] = v
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
-		log.Printf(`{"event":"log_error","error":%q}`, err.Error())
+		writeJSONLogLine([]byte(fmt.Sprintf(`{"ts":%q,"event":"log_error","error":%q}`, ts, err.Error())))
 		return
 	}
-	log.Print(string(b))
+	writeJSONLogLine(b)
 }
 
 func LogRequestEvent(req *http.Request, event string, fields map[string]any) {

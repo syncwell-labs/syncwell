@@ -17,6 +17,7 @@ import (
 // cluster endpoints, not a distributed edge.
 type tokenLimiter struct {
 	mu       sync.Mutex
+	limit    int
 	rate     float64 // tokens per second
 	burst    float64
 	maxFails int
@@ -52,6 +53,7 @@ func newTokenLimiter(perMinute, burst, maxFails int, lockout time.Duration) *tok
 		lockout = 5 * time.Minute
 	}
 	return &tokenLimiter{
+		limit:    perMinute,
 		rate:     float64(perMinute) / 60,
 		burst:    float64(burst),
 		maxFails: maxFails,
@@ -61,25 +63,67 @@ func newTokenLimiter(perMinute, burst, maxFails int, lockout time.Duration) *tok
 	}
 }
 
-// allow consumes one token for ip. It returns false and a suggested retry
-// delay when the bucket is empty.
-func (l *tokenLimiter) allow(ip string) (bool, time.Duration) {
+type rateLimitResult struct {
+	allowed      bool
+	limit        int
+	remaining    int
+	resetSeconds int
+	wait         time.Duration
+}
+
+// allowWithInfo consumes one token for ip and returns quota metadata for
+// RateLimit-* response headers.
+func (l *tokenLimiter) allowWithInfo(ip string) rateLimitResult {
 	if l == nil {
-		return true, 0
+		return rateLimitResult{allowed: true}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	if s := l.blockedLocked(ip, now); s != nil {
-		return false, s.blockedUntil.Sub(now)
+		wait := s.blockedUntil.Sub(now)
+		return rateLimitResult{
+			allowed:      false,
+			limit:        l.limit,
+			remaining:    0,
+			resetSeconds: ceilingSeconds(wait),
+			wait:         wait,
+		}
 	}
 	st := l.stateLocked(ip, now)
 	if st.tokens >= 1 {
 		st.tokens--
-		return true, 0
+		rem := int(math.Floor(st.tokens))
+		if rem < 0 {
+			rem = 0
+		}
+		var reset int
+		if st.tokens < l.burst {
+			reset = ceilingSeconds(time.Duration((l.burst - st.tokens) / l.rate * float64(time.Second)))
+		}
+		return rateLimitResult{
+			allowed:      true,
+			limit:        l.limit,
+			remaining:    rem,
+			resetSeconds: reset,
+		}
 	}
 	missing := 1 - st.tokens
-	return false, time.Duration(missing / l.rate * float64(time.Second))
+	wait := time.Duration(missing / l.rate * float64(time.Second))
+	return rateLimitResult{
+		allowed:      false,
+		limit:        l.limit,
+		remaining:    0,
+		resetSeconds: ceilingSeconds(wait),
+		wait:         wait,
+	}
+}
+
+// allow consumes one token for ip. It returns false and a suggested retry
+// delay when the bucket is empty.
+func (l *tokenLimiter) allow(ip string) (bool, time.Duration) {
+	res := l.allowWithInfo(ip)
+	return res.allowed, res.wait
 }
 
 func (l *tokenLimiter) blocked(ip string) (time.Duration, bool) {
@@ -287,23 +331,37 @@ func (s *statusRecorder) Flush() {
 	}
 }
 
+func setRateLimitHeaders(w http.ResponseWriter, res rateLimitResult) {
+	if res.limit <= 0 {
+		return
+	}
+	w.Header().Set("RateLimit-Limit", strconv.Itoa(res.limit))
+	w.Header().Set("RateLimit-Remaining", strconv.Itoa(res.remaining))
+	w.Header().Set("RateLimit-Reset", strconv.Itoa(res.resetSeconds))
+}
+
+func (h *Hub) enforceRateLimit(w http.ResponseWriter, r *http.Request, limiter *tokenLimiter, nets []*net.IPNet) (string, bool) {
+	ip := h.clientIP(r)
+	if !ipAllowed(ip, nets) {
+		writeProblem(w, r, http.StatusForbidden, "Forbidden", "client IP is not in allowlist")
+		return ip, false
+	}
+	res := limiter.allowWithInfo(ip)
+	setRateLimitHeaders(w, res)
+	if !res.allowed {
+		w.Header().Set("Retry-After", retrySeconds(res.wait))
+		writeProblem(w, r, http.StatusTooManyRequests, "Too Many Requests", "rate limit exceeded")
+		return ip, false
+	}
+	return ip, true
+}
+
 // AdminHandler wraps an admin endpoint with allow-listing, per-IP rate
 // limiting, and failure lockout.
 func (h *Hub) AdminHandler(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := h.clientIP(r)
-		if !ipAllowed(ip, h.adminNets) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if wait, blocked := h.adminLimiter.blocked(ip); blocked {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
-		if ok, wait := h.adminLimiter.allow(ip); !ok {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		ip, ok := h.enforceRateLimit(w, r, h.adminLimiter, h.adminNets)
+		if !ok {
 			return
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -323,19 +381,8 @@ func (h *Hub) AdminHandler(next http.HandlerFunc) http.Handler {
 // ServeClusterEvent); this wrapper only adds transport-level guards.
 func (h *Hub) ClusterHandler(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := h.clientIP(r)
-		if !ipAllowed(ip, h.clusterNets) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if wait, blocked := h.clusterLimiter.blocked(ip); blocked {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
-		if ok, wait := h.clusterLimiter.allow(ip); !ok {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		ip, ok := h.enforceRateLimit(w, r, h.clusterLimiter, h.clusterNets)
+		if !ok {
 			return
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -356,29 +403,21 @@ func (h *Hub) ClusterHandler(next http.HandlerFunc) http.Handler {
 // HTTP status the handler may legitimately return, not an auth failure.
 func (h *Hub) WSHandler(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := h.clientIP(r)
-		if !ipAllowed(ip, h.wsNets) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if wait, blocked := h.wsLimiter.blocked(ip); blocked {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
-		if ok, wait := h.wsLimiter.allow(ip); !ok {
-			w.Header().Set("Retry-After", retrySeconds(wait))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		if _, ok := h.enforceRateLimit(w, r, h.wsLimiter, h.wsNets); !ok {
 			return
 		}
 		next(w, r)
 	})
 }
 
-func retrySeconds(wait time.Duration) string {
+func ceilingSeconds(wait time.Duration) int {
 	secs := int(math.Ceil(wait.Seconds()))
 	if secs < 1 {
 		secs = 1
 	}
-	return strconv.Itoa(secs)
+	return secs
+}
+
+func retrySeconds(wait time.Duration) string {
+	return strconv.Itoa(ceilingSeconds(wait))
 }

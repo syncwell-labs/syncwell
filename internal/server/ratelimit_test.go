@@ -1,9 +1,11 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -241,5 +243,59 @@ func TestTokenLimiterStateMapIsBounded(t *testing.T) {
 	l.maybePruneLocked(now)
 	if len(l.states) != 0 {
 		t.Fatalf("expired limiter states were not pruned: %d remain", len(l.states))
+	}
+}
+
+func TestRateLimitHeadersAndProblemJSON(t *testing.T) {
+	h := NewHub(Config{
+		AdminToken:         "secret",
+		AdminRatePerMinute: 60,
+		AdminBurst:         1,
+	})
+	handler := h.AdminHandler(h.ServeStats)
+
+	// 1. First request succeeds and includes RateLimit-* headers.
+	req1 := httptest.NewRequest(http.MethodGet, "/stats", nil)
+	req1.RemoteAddr = "198.51.100.42:1234"
+	req1.Header.Set("Authorization", "Bearer secret")
+	rr1 := httptest.NewRecorder()
+	handler.ServeHTTP(rr1, req1)
+	if rr1.Code != http.StatusOK {
+		t.Fatalf("first request status = %d, want 200", rr1.Code)
+	}
+	if rr1.Header().Get("RateLimit-Limit") != "60" {
+		t.Fatalf("RateLimit-Limit = %q, want 60", rr1.Header().Get("RateLimit-Limit"))
+	}
+	if rr1.Header().Get("RateLimit-Remaining") != "0" {
+		t.Fatalf("RateLimit-Remaining = %q, want 0", rr1.Header().Get("RateLimit-Remaining"))
+	}
+	if rr1.Header().Get("RateLimit-Reset") == "" {
+		t.Fatal("missing RateLimit-Reset header on allowed response")
+	}
+
+	// 2. Second immediate request is rate-limited with 429, Retry-After, RateLimit-*, and RFC 9457 body.
+	req2 := httptest.NewRequest(http.MethodGet, "/stats", nil)
+	req2.RemoteAddr = "198.51.100.42:1234"
+	req2.Header.Set("Authorization", "Bearer secret")
+	rr2 := httptest.NewRecorder()
+	handler.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second request status = %d, want 429", rr2.Code)
+	}
+	if rr2.Header().Get("Retry-After") == "" {
+		t.Fatal("missing Retry-After header on 429")
+	}
+	if rr2.Header().Get("RateLimit-Limit") != "60" || rr2.Header().Get("RateLimit-Remaining") != "0" || rr2.Header().Get("RateLimit-Reset") == "" {
+		t.Fatalf("missing RateLimit-* headers on 429: %+v", rr2.Header())
+	}
+	if ct := rr2.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/problem+json") {
+		t.Fatalf("Content-Type = %q, want application/problem+json", ct)
+	}
+	var prob problemDetails
+	if err := json.Unmarshal(rr2.Body.Bytes(), &prob); err != nil {
+		t.Fatalf("invalid problem+json body: %v", err)
+	}
+	if prob.Type != "about:blank" || prob.Status != 429 || prob.Title != "Too Many Requests" || prob.Detail == "" || prob.Instance != "/stats" {
+		t.Fatalf("unexpected problem details: %+v", prob)
 	}
 }
